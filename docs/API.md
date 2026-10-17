@@ -1,0 +1,57 @@
+# API REST
+
+Prefixo local: `http://localhost:3000/api`. Sucesso usa `{ "data": ... }`; erros usam `{ "statusCode", "code", "message" }`. Endpoints protegidos recebem `Authorization: Bearer <accessToken>`. Registo público cria sempre OWNER.
+
+- `GET /` — verificação simples de saúde; responde `{ "data": { "status": "ok" } }`.
+
+## Autenticação
+
+- `POST /auth/register` — `{ "name": "Ana", "email": "ana@example.com", "password": "senha-com-10-caracteres" }`; cria conta e plano Free.
+- `POST /auth/login` — `{ "email": "ana@example.com", "password": "..." }`; devolve `{ "data": { "user", "accessToken" } }`.
+- `GET /auth/me` — identidade autenticada, sem hash de senha.
+
+## Menus
+
+- `GET /menus` — menus do proprietário atual; inclui `product_count`.
+- `POST /menus` — `{ "name": "Menu principal", "slug": "menu-principal", "description": "..." }`.
+- `GET /menus/:id`, `PATCH /menus/:id`, `DELETE /menus/:id`.
+- `PATCH /menus/:id/publish` — `{ "is_published": true }`.
+- `GET /menus/:menuId/categories`; `POST /menus/:menuId/categories` — `{ "name": "Pratos", "sort_order": 0 }`.
+- `PATCH /categories/:id`, `DELETE /categories/:id`.
+- `GET /menus/:menuId/items`; `POST /menus/:menuId/items` — `{ "name": "Calulu", "price": 3500, "category_id": 1, "is_available": true }`.
+- `PATCH /items/:id`, `DELETE /items/:id`.
+
+Todos os endpoints de gestão validam o proprietário no servidor. A criação de menu bloqueia a linha do proprietário e verifica subscrição/contagem dentro da mesma transação. Exceder o limite devolve `403 MENU_LIMIT_REACHED`.
+
+## Planos e solicitações
+
+- `GET /plans` — planos ativos.
+- `GET /subscription` — plano e utilização do proprietário autenticado.
+- `GET /requests` — solicitações próprias.
+- `POST /requests` — `{ "plan_id": 2, "message": "..." }`; regista PENDING, sem pagamento/ativação.
+- `PATCH /requests/:id/cancel` — cancela solicitação pendente própria.
+
+## Administração
+
+Todos exigem ADMIN:
+
+- `GET /admin/dashboard`, `GET /admin/users`.
+- `PATCH /admin/users/:id/status` — `{ "status": "BLOCKED" }` ou ACTIVE; bloqueio próprio e do último administrador são recusados.
+- `GET /admin/plans`, `POST /admin/plans`, `PATCH /admin/plans/:id`.
+- `GET /admin/requests`.
+- `PATCH /admin/requests/:id` — `{ "status": "APPROVED", "admin_note": "Ativação manual para demo" }` ou `REJECTED`. Aprovação revalida utilizador, estado atual da subscrição e atividade do plano dentro de transação.
+
+A aprovação não comprova pagamento. Pedidos repetidos/resolvidos e pedidos feitos por um ADMIN para a sua própria conta são recusados.
+
+## Menu público
+
+- `GET /public/menus/:slug` — sem token. Só devolve menus publicados de proprietários ativos; inclui categorias, produtos, contactos, imagens e moeda, sem email ou dados privados.
+
+## Erros principais
+
+- `400`: DTO inválido, plano indisponível ou operação inválida.
+- `401`: token ausente, inválido/expirado ou conta bloqueada.
+- `403`: papel insuficiente ou limite do plano atingido.
+- `404`: recurso/menu público inexistente ou não publicado.
+- `409`: email/slug duplicado, pedido duplicado/resolvido ou estado desatualizado.
+- `500`: erro interno sem detalhe de SQL.

@@ -1,0 +1,159 @@
+import { BadRequestException, ConflictException, Controller, ForbiddenException, Get, Param, ParseIntPipe, Patch, Post, Body, Req, UseGuards } from '@nestjs/common';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
+import type { Request } from 'express';
+import { AdminGuard, AuthGuard } from '../common/auth.guard.js';
+import { DatabaseService } from '../database/database.service.js';
+
+type AdminRequest = Request & { user: { id: number } };
+class PlanDto {
+  @IsString() @MaxLength(100) name!: string;
+  @IsString() @MaxLength(80) slug!: string;
+  @IsString() @MaxLength(500) description!: string;
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) price!: number;
+  @IsString() @MaxLength(3) currency!: string;
+  @IsOptional() @IsInt() @Min(1) max_menus?: number | null;
+  @IsOptional() @IsBoolean() is_active?: boolean;
+}
+class PlanUpdateDto {
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(100) name?: string;
+  @IsOptional() @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) @MaxLength(80) slug?: string;
+  @IsOptional() @IsString() @MaxLength(500) description?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) price?: number;
+  @IsOptional() @Matches(/^[A-Za-z]{3}$/) currency?: string;
+  @IsOptional() @IsInt() @Min(1) max_menus?: number | null;
+  @IsOptional() @IsBoolean() is_active?: boolean;
+}
+class DecisionDto {
+  @IsIn(['APPROVED', 'REJECTED']) status!: 'APPROVED' | 'REJECTED';
+  @IsOptional() @IsString() @MaxLength(1000) admin_note?: string;
+}
+class StatusDto { @IsIn(['ACTIVE', 'BLOCKED']) status!: 'ACTIVE' | 'BLOCKED'; }
+
+@Controller('admin')
+@UseGuards(AuthGuard, AdminGuard)
+export class AdminController {
+  constructor(private readonly db: DatabaseService) {}
+
+  @Get('dashboard')
+  async dashboard() {
+    const [data] = await this.db.rows(
+      `SELECT (SELECT COUNT(*) FROM users) AS users,
+       (SELECT COUNT(*) FROM menus) AS menus,
+       (SELECT COUNT(*) FROM menus WHERE is_published = 1) AS published_menus,
+       (SELECT COUNT(*) FROM upgrade_requests WHERE status = 'PENDING') AS pending_requests,
+       (SELECT COUNT(*) FROM plans WHERE is_active = 1) AS active_plans`,
+    );
+    return { data };
+  }
+
+  @Get('users')
+  async users() {
+    return { data: await this.db.rows(
+      `SELECT u.id, u.name, u.email, u.role, u.status, u.created_at, p.name AS plan,
+       COUNT(DISTINCT m.id) AS menu_count FROM users u
+       LEFT JOIN user_subscriptions s ON s.user_id = u.id AND s.status = 'ACTIVE'
+       LEFT JOIN plans p ON p.id = s.plan_id LEFT JOIN menus m ON m.user_id = u.id
+       GROUP BY u.id, p.name ORDER BY u.created_at DESC`,
+    ) };
+  }
+
+  @Patch('users/:id/status')
+  async setUserStatus(@Param('id', ParseIntPipe) id: number, @Body() input: StatusDto, @Req() req: AdminRequest) {
+    if (id === req.user.id && input.status === 'BLOCKED') throw new ForbiddenException('Não podes bloquear a tua própria conta.');
+    await this.db.transaction(async (connection) => {
+      const [activeAdmins] = await connection.execute<any[]>("SELECT id FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE' FOR UPDATE");
+      const [users] = await connection.execute<any[]>('SELECT id, role, status FROM users WHERE id = ? FOR UPDATE', [id]);
+      if (!users[0]) throw new BadRequestException('Utilizador não encontrado.');
+      if (users[0].role === 'ADMIN' && users[0].status === 'ACTIVE' && input.status === 'BLOCKED') {
+        if (activeAdmins.length <= 1) throw new ConflictException('Não podes bloquear o último administrador ativo.');
+      }
+      await connection.execute('UPDATE users SET status = ? WHERE id = ?', [input.status, id]);
+    });
+    return { data: { id, status: input.status } };
+  }
+
+  @Get('plans')
+  async plans() {
+    return { data: await this.db.rows(
+      `SELECT p.*, COUNT(DISTINCT s.user_id) AS subscriptions FROM plans p
+       LEFT JOIN user_subscriptions s ON s.plan_id = p.id AND s.status = 'ACTIVE'
+       GROUP BY p.id ORDER BY p.price`,
+    ) };
+  }
+
+  @Post('plans')
+  async createPlan(@Body() input: PlanDto) {
+    try {
+      const result = await this.db.execute(
+        'INSERT INTO plans (name, slug, description, price, currency, max_menus, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [input.name, input.slug, input.description, input.price, input.currency.toUpperCase(), input.max_menus ?? null, input.is_active ?? true],
+      );
+      return { data: { id: result.insertId } };
+    } catch (error: any) {
+      if (error?.code === 'ER_DUP_ENTRY') throw new ConflictException('Este slug já existe.');
+      throw error;
+    }
+  }
+
+  @Patch('plans/:id')
+  async updatePlan(@Param('id', ParseIntPipe) id: number, @Body() input: PlanUpdateDto) {
+    const fields = Object.entries(input).filter(([key, value]) => ['name', 'slug', 'description', 'price', 'currency', 'max_menus', 'is_active'].includes(key) && value !== undefined);
+    if (!fields.length) throw new BadRequestException('Indica os campos a atualizar.');
+    try {
+      const sets = fields.map(([key]) => `\`${key}\` = ?`).join(', ');
+      await this.db.execute(`UPDATE plans SET ${sets} WHERE id = ?`, [...fields.map(([key, value]) => key === 'currency' ? String(value).toUpperCase() : value), id]);
+      return { data: { id } };
+    } catch (error: any) {
+      if (error?.code === 'ER_DUP_ENTRY') throw new ConflictException('Este slug já existe.');
+      throw error;
+    }
+  }
+
+  @Get('requests')
+  async requests() {
+    return { data: await this.db.rows(
+      `SELECT r.id, r.user_id, u.name AS owner_name, u.email, r.current_plan_id, cp.name AS current_plan,
+       r.requested_plan_id, rp.name AS requested_plan, rp.price, rp.currency, r.status, r.message,
+       r.admin_note, r.created_at FROM upgrade_requests r JOIN users u ON u.id = r.user_id
+       JOIN plans cp ON cp.id = r.current_plan_id JOIN plans rp ON rp.id = r.requested_plan_id
+       ORDER BY r.created_at DESC`,
+    ) };
+  }
+
+  @Patch('requests/:id')
+  async decideRequest(@Param('id', ParseIntPipe) id: number, @Body() input: DecisionDto, @Req() req: AdminRequest) {
+    await this.db.transaction(async (connection) => {
+      const [requests] = await connection.execute<any[]>(
+        'SELECT * FROM upgrade_requests WHERE id = ? FOR UPDATE', [id],
+      );
+      const request = requests[0];
+      if (!request) throw new BadRequestException('Solicitação não encontrada.');
+      if (request.user_id === req.user.id) throw new ForbiddenException('Não podes aprovar a tua própria solicitação.');
+      if (request.status !== 'PENDING') throw new ConflictException('Esta solicitação já foi resolvida.');
+      if (input.status === 'APPROVED') {
+        const [owners] = await connection.execute<any[]>('SELECT role, status FROM users WHERE id = ? FOR UPDATE', [request.user_id]);
+        if (!owners[0] || owners[0].role !== 'OWNER' || owners[0].status !== 'ACTIVE') {
+          throw new ConflictException('O proprietário não está elegível para ativação.');
+        }
+        const [subscriptions] = await connection.execute<any[]>(
+          "SELECT plan_id FROM user_subscriptions WHERE user_id = ? AND status = 'ACTIVE' FOR UPDATE", [request.user_id],
+        );
+        if (!subscriptions[0] || Number(subscriptions[0].plan_id) !== Number(request.current_plan_id)) {
+          throw new ConflictException('A subscrição mudou desde a criação do pedido.');
+        }
+        const [plans] = await connection.execute<any[]>('SELECT id FROM plans WHERE id = ? AND is_active = 1', [request.requested_plan_id]);
+        if (!plans[0]) throw new ConflictException('O plano solicitado está inativo e não pode ser aprovado.');
+        const [updated] = await connection.execute<any>(
+          `UPDATE user_subscriptions SET plan_id = ?, status = 'ACTIVE', started_at = NOW(), expires_at = NULL
+           WHERE user_id = ?`, [request.requested_plan_id, request.user_id],
+        );
+        if (!updated.affectedRows) throw new ConflictException('A subscrição do proprietário não foi encontrada.');
+      }
+      await connection.execute(
+        'UPDATE upgrade_requests SET status = ?, admin_note = ?, resolved_at = NOW(), resolved_by = ? WHERE id = ?',
+        [input.status, input.admin_note ?? null, req.user.id, id],
+      );
+    });
+    return { data: { id, status: input.status } };
+  }
+}

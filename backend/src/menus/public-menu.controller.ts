@@ -1,0 +1,25 @@
+import { Controller, Get, NotFoundException, Param } from '@nestjs/common';
+import { DatabaseService } from '../database/database.service.js';
+
+@Controller('public/menus')
+export class PublicMenuController {
+  constructor(private readonly db: DatabaseService) {}
+
+  @Get(':slug')
+  async get(@Param('slug') slug: string) {
+    const [menu] = await this.db.rows(
+      `SELECT m.name, m.slug, m.description, m.logo_url, m.cover_url, m.phone, m.address,
+       p.currency FROM menus m JOIN users u ON u.id = m.user_id
+       LEFT JOIN user_subscriptions s ON s.user_id = u.id AND s.status = 'ACTIVE'
+       LEFT JOIN plans p ON p.id = s.plan_id WHERE m.slug = ? AND m.is_published = 1 AND u.status = 'ACTIVE' LIMIT 1`, [slug],
+    );
+    if (!menu) throw new NotFoundException('Menu não encontrado.');
+    const categories = await this.db.rows('SELECT id, name, description, sort_order FROM menu_categories WHERE menu_id = (SELECT id FROM menus WHERE slug = ?) ORDER BY sort_order, name', [slug]);
+    const items = await this.db.rows(
+      `SELECT i.name, i.description, i.price, i.image_url, i.is_available, i.sort_order,
+       c.name AS category_name FROM menu_items i LEFT JOIN menu_categories c ON c.id = i.category_id
+       WHERE i.menu_id = (SELECT id FROM menus WHERE slug = ?) ORDER BY i.sort_order, i.name`, [slug],
+    );
+    return { data: { ...menu, categories, items } };
+  }
+}
