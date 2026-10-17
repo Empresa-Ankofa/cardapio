@@ -2,6 +2,7 @@
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { LayoutDashboard, Utensils, ChartNoAxesColumnIncreasing, ClipboardList, LogOut, Leaf } from '@lucide/vue'
 import { session, endSession } from '../services/session'
+import ProfileSettings from '../components/ProfileSettings.vue'
 const router = useRouter()
 function logout() { endSession(); router.push('/login') }
 </script>
@@ -16,8 +17,8 @@ function logout() { endSession(); router.push('/login') }
         <RouterLink to="/app/plans" active-class="active"><ChartNoAxesColumnIncreasing :size="18" /> Planos</RouterLink>
         <RouterLink to="/app/requests" active-class="active"><ClipboardList :size="18" /> Solicitações</RouterLink>
       </nav>
-      <div class="sidebar-bottom"><div class="user-mini"><span class="avatar">{{ session.user?.name?.slice(0, 1).toUpperCase() }}</span><span><b>{{ session.user?.name }}</b><small>Proprietário</small></span></div><button class="icon-button" title="Terminar sessão" @click="logout"><LogOut :size="17" /></button></div>
+      <div class="sidebar-bottom"><div class="user-mini"><ProfileSettings /><span><b>{{ session.user?.name }}</b><small>Proprietário</small></span></div><button class="icon-button" title="Terminar sessão" @click="logout"><LogOut :size="17" /></button></div>
     </aside>
-    <main class="main-area"><header class="topbar"><span class="eyebrow">A SUA MESA DIGITAL</span><div class="topbar-right"><span class="online-dot"></span> Conta ativa</div></header><RouterView /></main>
+    <main class="main-area"><header class="topbar"><span class="eyebrow">A SUA MESA DIGITAL</span><div class="topbar-right"><span class="online-dot"></span> Conta ativa<span class="mobile-profile-settings"><ProfileSettings /></span><button class="mobile-logout icon-button" title="Terminar sessão" @click="logout"><LogOut :size="17" /></button></div></header><RouterView /></main>
   </div>
 </template>

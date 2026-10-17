@@ -6,9 +6,20 @@ Prefixo local: `http://localhost:3000/api`. Sucesso usa `{ "data": ... }`; erros
 
 ## Autenticação
 
-- `POST /auth/register` — `{ "name": "Ana", "email": "ana@example.com", "password": "senha-com-10-caracteres" }`; cria conta e plano Free.
+- `POST /auth/register` — `{ "name": "Ana", "company_name": "Restaurante da Ana", "email": "ana@example.com", "password": "senha-com-10-caracteres" }`; cria conta, perfil comercial e plano Free.
 - `POST /auth/login` — `{ "email": "ana@example.com", "password": "..." }`; devolve `{ "data": { "user", "accessToken" } }`.
 - `GET /auth/me` — identidade autenticada, sem hash de senha.
+- `PATCH /auth/profile` — `{ "company_name": "Restaurante da Ana" }`; atualiza o nome comercial da conta autenticada.
+
+## Imagens
+
+Os uploads usam `multipart/form-data` com o campo `file`; formatos aceites: PNG, JPEG e WebP, até 5 MB. O servidor confirma a assinatura real do ficheiro e gera um nome aleatório.
+
+- `POST /uploads/menus/:menuId` — autenticado; valida que o menu pertence à conta e guarda em `companies/:userId/menus/:menuId`.
+- `POST /uploads/company-logo` — guarda/substitui o logótipo comercial em `companies/:userId/brand`.
+- `POST /uploads/profile` — guarda/substitui a foto em `users/:userId/profile`.
+
+O endpoint público de menu devolve `company_name` e o logótipo comercial; se não houver logótipo de empresa, usa o logótipo definido no menu. A API serve os ficheiros sob `/uploads/`.
 
 ## Menus
 

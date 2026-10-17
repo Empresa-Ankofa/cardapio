@@ -9,7 +9,7 @@ export class ApiFailure extends Error {
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers)
-  if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   if (session.token) headers.set('Authorization', `Bearer ${session.token}`)
   const response = await fetch(`${baseUrl}${path}`, { ...options, headers })
   const body = response.status === 204 ? null : await response.json().catch(() => null)
@@ -21,3 +21,8 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   return body?.data as T
 }
 export const send = <T>(path: string, method: string, value?: unknown) => api<T>(path, { method, body: value === undefined ? undefined : JSON.stringify(value) })
+export function uploadFile<T>(path: string, file: File) {
+  const body = new FormData()
+  body.append('file', file)
+  return api<T>(path, { method: 'POST', body })
+}

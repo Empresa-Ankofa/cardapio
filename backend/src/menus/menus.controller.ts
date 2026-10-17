@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { AuthGuard } from '../common/auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
 import { assertMenuCapacity } from './plan-limits.js';
+import { UploadsService } from '../uploads/uploads.service.js';
 
 type UserRequest = Request & { user: { id: number } };
 class MenuDto {
@@ -56,7 +57,7 @@ class ItemUpdateDto {
 @Controller()
 @UseGuards(AuthGuard)
 export class MenusController {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly db: DatabaseService, private readonly uploads: UploadsService) {}
 
   @Get('menus')
   async list(@Req() req: UserRequest) {
@@ -71,6 +72,7 @@ export class MenusController {
   @Post('menus')
   async create(@Body() input: MenuDto, @Req() req: UserRequest) {
     this.validateSlug(input.slug);
+    if (input.logo_url || input.cover_url) throw new BadRequestException('Carrega o logótipo e a capa pelo seletor de ficheiros.');
     try {
       const id = await this.db.transaction(async (connection) => {
         await connection.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [req.user.id]);
@@ -106,7 +108,9 @@ export class MenusController {
 
   @Patch('menus/:id')
   async update(@Param('id', ParseIntPipe) id: number, @Body() input: MenuUpdateDto, @Req() req: UserRequest) {
-    await this.ownedMenu(id, req.user.id);
+    const current = await this.ownedMenu(id, req.user.id);
+    this.validateMenuImage(input.logo_url, req.user.id, id, current.logo_url);
+    this.validateMenuImage(input.cover_url, req.user.id, id, current.cover_url);
     const allowed = ['name', 'slug', 'description', 'logo_url', 'cover_url', 'phone', 'address'];
     const fields = Object.entries(input).filter(([key, value]) => allowed.includes(key) && value !== undefined);
     if (!fields.length) throw new BadRequestException('Indica pelo menos um campo para atualizar.');
@@ -114,6 +118,8 @@ export class MenusController {
     try {
       const sets = fields.map(([key]) => `\`${key}\` = ?`).join(', ');
       await this.db.execute(`UPDATE menus SET ${sets} WHERE id = ? AND user_id = ?`, [...fields.map(([, value]) => value), id, req.user.id]);
+      if (input.logo_url !== undefined && input.logo_url !== current.logo_url) await this.uploads.removeMenuFile(req.user.id, id, current.logo_url);
+      if (input.cover_url !== undefined && input.cover_url !== current.cover_url) await this.uploads.removeMenuFile(req.user.id, id, current.cover_url);
       return { data: { id } };
     } catch (error: any) {
       if (error?.code === 'ER_DUP_ENTRY') throw new ConflictException('Este endereço público já está em uso.');
@@ -125,6 +131,7 @@ export class MenusController {
   async remove(@Param('id', ParseIntPipe) id: number, @Req() req: UserRequest) {
     await this.ownedMenu(id, req.user.id);
     await this.db.execute('DELETE FROM menus WHERE id = ? AND user_id = ?', [id, req.user.id]);
+    await this.uploads.removeMenuDirectory(req.user.id, id);
     return { data: { id } };
   }
 
@@ -178,6 +185,7 @@ export class MenusController {
   @Post('menus/:menuId/items')
   async addItem(@Param('menuId', ParseIntPipe) menuId: number, @Body() input: ItemDto, @Req() req: UserRequest) {
     await this.ownedMenu(menuId, req.user.id);
+    this.validateMenuImage(input.image_url, req.user.id, menuId);
     await this.checkCategory(menuId, input.category_id);
     const result = await this.db.execute(
       `INSERT INTO menu_items (menu_id, category_id, name, description, price, image_url, is_available, sort_order)
@@ -190,22 +198,27 @@ export class MenusController {
 
   @Patch('items/:id')
   async updateItem(@Param('id', ParseIntPipe) id: number, @Body() input: ItemUpdateDto, @Req() req: UserRequest) {
-    const [item] = await this.db.rows('SELECT i.menu_id FROM menu_items i JOIN menus m ON m.id = i.menu_id WHERE i.id = ? AND m.user_id = ?', [id, req.user.id]);
+    const [item] = await this.db.rows('SELECT i.menu_id, i.image_url FROM menu_items i JOIN menus m ON m.id = i.menu_id WHERE i.id = ? AND m.user_id = ?', [id, req.user.id]);
     if (!item) throw new NotFoundException('Produto não encontrado.');
     await this.checkCategory(Number(item.menu_id), input.category_id);
+    this.validateMenuImage(input.image_url, req.user.id, Number(item.menu_id), item.image_url);
     await this.updateFields('menu_items', id, input, ['category_id', 'name', 'description', 'price', 'image_url', 'is_available', 'sort_order']);
+    if (input.image_url !== undefined && input.image_url !== item.image_url) await this.uploads.removeMenuFile(req.user.id, Number(item.menu_id), item.image_url);
     return { data: { id } };
   }
 
   @Delete('items/:id')
   async deleteItem(@Param('id', ParseIntPipe) id: number, @Req() req: UserRequest) {
+    const [item] = await this.db.rows('SELECT i.menu_id, i.image_url FROM menu_items i JOIN menus m ON m.id = i.menu_id WHERE i.id = ? AND m.user_id = ?', [id, req.user.id]);
+    if (!item) throw new NotFoundException('Produto não encontrado.');
     const result = await this.db.execute('DELETE i FROM menu_items i JOIN menus m ON m.id = i.menu_id WHERE i.id = ? AND m.user_id = ?', [id, req.user.id]);
     if (!result.affectedRows) throw new NotFoundException('Produto não encontrado.');
+    await this.uploads.removeMenuFile(req.user.id, Number(item.menu_id), item.image_url);
     return { data: { id } };
   }
 
   private async ownedMenu(id: number, userId: number) {
-    const [menu] = await this.db.rows('SELECT id FROM menus WHERE id = ? AND user_id = ?', [id, userId]);
+    const [menu] = await this.db.rows('SELECT * FROM menus WHERE id = ? AND user_id = ?', [id, userId]);
     if (!menu) throw new NotFoundException('Menu não encontrado.');
     return menu;
   }
@@ -218,6 +231,13 @@ export class MenusController {
 
   private validateSlug(slug: string) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) throw new BadRequestException('O slug deve conter apenas letras minúsculas, números e hífens.');
+  }
+
+  private validateMenuImage(url: string | null | undefined, companyId: number, menuId: number, currentUrl?: string | null) {
+    if (!url || url === currentUrl) return;
+    if (!this.uploads.isMenuImageUrl(url, companyId, menuId)) {
+      throw new BadRequestException('Carrega a imagem pelo seletor de ficheiros deste menu.');
+    }
   }
 
   private async updateFields(table: string, id: number, input: object, allowed: string[]) {

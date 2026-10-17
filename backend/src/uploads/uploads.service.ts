@@ -1,0 +1,97 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { basename, dirname, relative, resolve, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { Express } from 'express';
+
+export function imageExtension(buffer: Buffer) {
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'png';
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'jpg';
+  if (buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  throw new BadRequestException('O ficheiro não parece ser uma imagem PNG, JPEG ou WebP válida.');
+}
+
+export function isStoredMenuImageUrl(url: string, publicBase: string, companyId: number, menuId: number) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.origin !== new URL(publicBase).origin) return false;
+    const prefix = `/uploads/companies/${companyId}/menus/${menuId}/`;
+    if (!parsed.pathname.startsWith(prefix)) return false;
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|webp)$/i.test(parsed.pathname.slice(prefix.length));
+  } catch { return false; }
+}
+
+@Injectable()
+export class UploadsService {
+  readonly root = resolve(__dirname, '../../uploads');
+  private readonly publicBase: string;
+
+  constructor(config: ConfigService) {
+    mkdirSync(this.root, { recursive: true });
+    this.publicBase = (config.get<string>('PUBLIC_API_URL') ?? `http://localhost:${config.get<string>('PORT') ?? '3000'}`).replace(/\/+$/, '');
+  }
+
+  saveMenuImage(companyId: number, menuId: number, file: Express.Multer.File) {
+    return this.save(file, ['companies', String(companyId), 'menus', String(menuId)]);
+  }
+
+  saveCompanyLogo(companyId: number, file: Express.Multer.File) {
+    return this.save(file, ['companies', String(companyId), 'brand']);
+  }
+
+  saveProfileImage(userId: number, file: Express.Multer.File) {
+    return this.save(file, ['users', String(userId), 'profile']);
+  }
+
+  isMenuImageUrl(url: string, companyId: number, menuId: number) {
+    return isStoredMenuImageUrl(url, this.publicBase, companyId, menuId);
+  }
+
+  async removeMenuDirectory(companyId: number, menuId: number) {
+    await rm(resolve(this.root, 'companies', String(companyId), 'menus', String(menuId)), { recursive: true, force: true });
+  }
+
+  removeMenuFile(companyId: number, menuId: number, url?: string | null) {
+    return this.removeOwnedFile(url, ['companies', String(companyId), 'menus', String(menuId)]);
+  }
+
+  removeCompanyLogo(companyId: number, url?: string | null) {
+    return this.removeOwnedFile(url, ['companies', String(companyId), 'brand']);
+  }
+
+  removeProfileImage(userId: number, url?: string | null) {
+    return this.removeOwnedFile(url, ['users', String(userId), 'profile']);
+  }
+
+  private async save(file: Express.Multer.File, folders: string[]) {
+    if (!file?.buffer?.length) throw new BadRequestException('Seleciona uma imagem para carregar.');
+    if (file.size > 5 * 1024 * 1024) throw new BadRequestException('A imagem não pode exceder 5 MB.');
+    const extension = imageExtension(file.buffer);
+    const filename = `${randomUUID()}.${extension}`;
+    const directory = resolve(this.root, ...folders);
+    const destination = resolve(directory, filename);
+    if (!destination.startsWith(`${this.root}${sep}`)) throw new BadRequestException('Destino de ficheiro inválido.');
+    await mkdir(directory, { recursive: true });
+    await writeFile(destination, file.buffer, { flag: 'wx' });
+    const path = relative(this.root, destination).split(sep).join('/');
+    return `${this.publicBase}/uploads/${path}`;
+  }
+
+  private async removeOwnedFile(url: string | null | undefined, folders: string[]) {
+    if (!url) return;
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { return; }
+    if (parsed.origin !== new URL(this.publicBase).origin) return;
+    const expectedPath = `/uploads/${folders.join('/')}/`;
+    if (!parsed.pathname.startsWith(expectedPath)) return;
+    let decodedPath: string;
+    try { decodedPath = decodeURIComponent(parsed.pathname.slice('/uploads/'.length)); } catch { return; }
+    const filename = basename(decodedPath);
+    if (!filename || filename === '.' || filename === '..') return;
+    const destination = resolve(this.root, decodedPath);
+    if (!destination.startsWith(`${this.root}${sep}`) || dirname(destination) !== resolve(this.root, ...folders)) return;
+    await rm(destination, { force: true });
+  }
+}

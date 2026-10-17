@@ -7,6 +7,8 @@ SaaS de demonstração para criar, gerir e publicar cardápios digitais com URL 
 - Registo e login de proprietários com senha bcrypt e token JWT.
 - Subscrição Free automática e limite de 3 menus aplicado numa transação MySQL.
 - Criação, edição, publicação e remoção de menus; gestão de categorias e produtos.
+- Identidade pública da empresa (nome e logótipo) separada do nome de cada cardápio.
+- Upload de capa, imagens de produtos, logótipo comercial e foto de perfil, isolados por IDs de empresa/menu.
 - Página pública mobile-first e QR Code gerado localmente, copiável, descarregável e imprimível.
 - Solicitações de upgrade persistidas e painel ADMIN para gerir planos, utilizadores e decisões.
 - SQL manual, sem ORM, e respostas de API em JSON.
@@ -14,7 +16,7 @@ SaaS de demonstração para criar, gerir e publicar cardápios digitais com URL 
 ## Stack
 
 - Frontend: Vue 3, TypeScript, Vite, Vue Router, Fetch, CSS próprio, `qrcode` e Lucide.
-- Backend: NestJS 11, TypeScript, `mysql2`, JWT, bcryptjs, class-validator e class-transformer.
+- Backend: NestJS 11, TypeScript, `mysql2`, Multer, JWT, bcryptjs, class-validator e class-transformer.
 - Base de dados: MySQL 8.0+ / InnoDB / utf8mb4.
 
 ## Requisitos
@@ -45,7 +47,7 @@ Node.js 20.19+ ou 22.12+ (LTS recomendado), npm e MySQL 8.0+. Não utiliza Docke
    Copy-Item frontend/.env.example frontend/.env
    ```
 
-3. Edita `backend/.env` com os dados locais do MySQL. Define `JWT_SECRET` com pelo menos 32 caracteres e substitui a senha de exemplo do administrador. Não publiques estes ficheiros.
+3. Edita `backend/.env` com os dados locais do MySQL. Define `JWT_SECRET` com pelo menos 32 caracteres e substitui a senha de exemplo do administrador. `PUBLIC_API_URL` pode ser definido para a origem pública da API; por omissão usa `http://localhost:3000`. Não publiques ficheiros `.env`.
 
 4. Instala e inicia a API:
 
@@ -69,7 +71,9 @@ Node.js 20.19+ ou 22.12+ (LTS recomendado), npm e MySQL 8.0+. Não utiliza Docke
 
 ## Utilização
 
-Cria uma conta de proprietário em “Criar conta”; o registo atribui sempre o papel OWNER e o plano Free. Cria menus em “Os meus menus”, adiciona categorias/produtos e publica o menu. O QR Code inclui o endereço frontend configurado (`VITE_PUBLIC_APP_URL`), não o endereço da API. A publicação é necessária para que o endpoint público devolva o cardápio.
+Cria uma conta em “Criar conta” e indica também o nome comercial. O registo atribui sempre o papel OWNER e o plano Free. Em “Perfil e empresa” podes atualizar o nome, logótipo e foto de perfil. Cria menus em “Os meus menus”, carrega imagens, adiciona categorias/produtos e publica. O menu público identifica primeiro a empresa e depois o cardápio. O QR Code usa `VITE_PUBLIC_APP_URL`, não o endereço da API.
+
+As imagens são guardadas em `backend/uploads/companies/{userId}/menus/{menuId}`, `backend/uploads/companies/{userId}/brand` e `backend/uploads/users/{userId}/profile`. A pasta não está no `.gitignore` e contém um `.gitkeep`, conforme pedido. Se adicionares imagens carregadas ao GitHub, elas passam a fazer parte do repositório; não uses fotos privadas ou dados que não devam ser públicos.
 
 O plano Free aceita três menus. Na tentativa do quarto, a API responde com `403 MENU_LIMIT_REACHED`; a interface encaminha para os planos. Um pedido permanece pendente até um administrador o aprovar/rejeitar. A aprovação nesta demo é ativação manual, sem confirmação nem processamento de pagamento.
 
@@ -92,8 +96,8 @@ O conjunto automatizado atual tem testes unitários para o limite e endpoint de 
 
 ## Limitações da demo
 
-- O JWT fica apenas em memória no frontend; atualizar a página termina a sessão.
-- As imagens são URLs fornecidos pelo proprietário; não existe upload.
+- A sessão fica em `localStorage` para sobreviver a reloads e é revalidada em `/auth/me`; XSS pode expor tokens, por isso em produção deve migrar para cookie `HttpOnly`, `Secure` e `SameSite`.
+- Os uploads são locais ao servidor; não há armazenamento externo, processamento/redimensionamento ou backup automático.
 - A ativação do upgrade é manual; não existe pagamento.
 - A limitação básica de login mantém contadores em memória e não substitui proteção de produção distribuída.
 - Não há recuperação de senha, refresh token, auditoria administrativa ou política de retenção.
@@ -101,4 +105,4 @@ O conjunto automatizado atual tem testes unitários para o limite e endpoint de 
 
 ## Antes de produção
 
-Adicionar cookies HttpOnly/SameSite e rotação/renovação de tokens, rate limiting distribuído, verificação de URLs de imagens, armazenamento de ficheiros controlado, auditoria, backups, monitorização própria, testes de integração em MySQL e revisão de segurança. Definir preços reais e processo de pagamento antes de ativar planos pagos comercialmente.
+Adicionar cookies HttpOnly/SameSite e rotação/renovação de tokens, rate limiting distribuído, processamento/redimensionamento de imagens, backups, auditoria, monitorização própria, testes de integração em MySQL e revisão de segurança. Definir preços reais e processo de pagamento antes de ativar planos pagos comercialmente.

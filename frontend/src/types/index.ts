@@ -1,5 +1,5 @@
 export type Role = 'OWNER' | 'ADMIN'
-export interface User { id: number; name: string; email: string; role: Role; status?: 'ACTIVE' | 'BLOCKED' }
+export interface User { id: number; name: string; email: string; role: Role; status?: 'ACTIVE' | 'BLOCKED'; company_name?: string | null; company_logo_url?: string | null; avatar_url?: string | null }
 export interface Plan { id: number; name: string; slug: string; description: string; price: string | number; currency: string; max_menus: number | null; is_active?: boolean; subscriptions?: number }
 export interface Subscription extends Plan { plan_id: number; menus_used: number; status: string }
 export interface Menu { id: number; name: string; slug: string; description?: string; logo_url?: string; cover_url?: string; phone?: string; address?: string; is_published: boolean; product_count?: number }
