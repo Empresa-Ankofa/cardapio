@@ -44,7 +44,7 @@ async function requestPlan(plan: Plan) {
       text: 'A equipa da plataforma vai ajudar-te a concluir o upgrade. Escolhe como preferes entrar em contacto.',
       whatsapp: contact.value.whatsapp,
       email: contact.value.email,
-      message: `Olá! Solicitei o plano ${plan.name} na Mesa Verde (pedido #${request.id}). Gostaria de saber os próximos passos.`,
+      message: `Olá! Solicitei o plano ${plan.name} no Cardápio (pedido #${request.id}). Gostaria de saber os próximos passos.`,
     })
   }
   catch (e) { error.value = (e as Error).message }

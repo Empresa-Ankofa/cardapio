@@ -9,7 +9,7 @@ function logout() { endSession(); router.push('/login') }
 <template>
   <div class="workspace-shell">
     <aside class="sidebar">
-      <RouterLink to="/app" class="brand"><span class="brand-mark"><Leaf :size="19" /></span><span>mesa<span class="brand-light">verde</span></span></RouterLink>
+      <RouterLink to="/app" class="brand"><span class="brand-mark"><Leaf :size="19" /></span><span>cardá<span class="brand-light">pio</span></span></RouterLink>
       <p class="nav-label">ESPAÇO DE TRABALHO</p>
       <nav>
         <RouterLink to="/app" exact-active-class="active"><LayoutDashboard :size="18" /> Visão geral</RouterLink>

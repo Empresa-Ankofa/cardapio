@@ -32,8 +32,8 @@ async function submit() {
 </script>
 <template>
   <main class="auth-page">
-    <section class="auth-story"><div class="auth-brand"><span class="brand-mark"><Leaf :size="20" /></span><b>mesa<span>verde</span></b></div><div class="story-copy"><span class="kicker">A HOSPITALIDADE COMEÇA AQUI</span><h1>O sabor da casa,<br><em>à distância de um QR.</em></h1><p>Cardápios digitais simples de gerir, bonitos de partilhar e sempre atualizados.</p><div class="story-rule"><span></span><small>FEITO PARA MESAS COM HISTÓRIA</small></div></div><div class="story-foot"><span>01 / 03</span><span>PUBLICAR · PARTILHAR · SERVIR</span></div></section>
-    <section class="auth-form-side"><div class="auth-form-wrap"><div class="mobile-brand"><span class="brand-mark"><Leaf :size="20" /></span><b>mesa<span>verde</span></b></div><span class="kicker">{{ registering ? 'COMEÇA POR AQUI' : 'BEM-VINDO DE VOLTA' }}</span><h2>{{ registering ? 'Cria a tua conta' : 'Entra na tua conta' }}</h2><p class="muted">{{ registering ? 'O teu primeiro menu começa com um nome.' : 'Continua a cuidar da tua mesa digital.' }}</p>
+    <section class="auth-story"><div class="auth-brand"><span class="brand-mark"><Leaf :size="20" /></span><b>cardá<span>pio</span></b></div><div class="story-copy"><span class="kicker">A HOSPITALIDADE COMEÇA AQUI</span><h1>O sabor da casa,<br><em>à distância de um QR.</em></h1><p>Cardápios digitais simples de gerir, bonitos de partilhar e sempre atualizados.</p><div class="story-rule"><span></span><small>FEITO PARA MESAS COM HISTÓRIA</small></div></div><div class="story-foot"><span>01 / 03</span><span>PUBLICAR · PARTILHAR · SERVIR</span></div></section>
+    <section class="auth-form-side"><div class="auth-form-wrap"><div class="mobile-brand"><span class="brand-mark"><Leaf :size="20" /></span><b>cardá<span>pio</span></b></div><span class="kicker">{{ registering ? 'COMEÇA POR AQUI' : 'BEM-VINDO DE VOLTA' }}</span><h2>{{ registering ? 'Cria a tua conta' : 'Entra na tua conta' }}</h2><p class="muted">{{ registering ? 'O teu primeiro menu começa com um nome.' : 'Continua a cuidar da tua mesa digital.' }}</p>
       <form @submit.prevent="submit" class="stack-form">
         <label v-if="registering">O teu nome<input v-model.trim="form.name" autocomplete="name" required minlength="2" maxlength="120" placeholder="Como te chamamos?" /></label>
         <label v-if="registering">Nome da empresa ou restaurante<input v-model.trim="form.company_name" autocomplete="organization" required minlength="2" maxlength="160" placeholder="Nome que os clientes vão reconhecer" /></label>
@@ -43,6 +43,6 @@ async function submit() {
         <p v-if="error" class="form-error" role="alert">{{ error }}</p>
         <button class="button primary full" type="submit" :disabled="busy">{{ busy ? 'A processar…' : registering ? 'Criar conta' : 'Entrar' }}<ArrowRight v-if="!busy" :size="17" /></button>
       </form><p class="auth-switch">{{ registering ? 'Já tens conta?' : 'Ainda não tens conta?' }} <button @click="registering = !registering; error = ''">{{ registering ? 'Entrar' : 'Criar conta' }}</button></p><small class="auth-note">Ao criares conta, recebes o plano Free com até 3 menus.</small>
-    </div><div class="auth-copyright">© 2026 Mesa Verde <span>Uma mesa, muitas histórias.</span></div></section>
+    </div><div class="auth-copyright">© 2026 Cardápio <span>Uma mesa, muitas histórias.</span></div></section>
   </main>
 </template>

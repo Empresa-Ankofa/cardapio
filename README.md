@@ -1,4 +1,4 @@
-# Mesa Verde
+# Cardápio
 
 SaaS de demonstração para criar, gerir e publicar cardápios digitais com URL público e QR Code. A API aplica isolamento por proprietário, autenticação e limites comerciais no servidor.
 
