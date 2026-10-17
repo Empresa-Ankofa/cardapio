@@ -4,8 +4,10 @@ import { useRoute } from 'vue-router'
 import { ArrowLeft, ArrowRight, Check, Edit3, Plus, Trash2, Utensils, X } from '@lucide/vue'
 import { api, send, uploadFile } from '../services/api'
 import { feedback } from '../services/feedback'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import type { Menu, MenuCategory, MenuItem } from '../types'
 const route = useRoute()
+const confirmDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const menuId = Number(route.params.id)
 const menu = ref<Menu | null>(null)
 const categories = ref<MenuCategory[]>([])
@@ -35,7 +37,7 @@ async function saveCategory() {
   } catch (e) { error.value = (e as Error).message }
 }
 async function deleteCategory(category: MenuCategory) {
-  if (!await feedback.confirm('Eliminar esta categoria?', `Os produtos de “${category.name}” ficam sem categoria.`, 'Eliminar categoria')) return
+  if (!await confirmDialog.value?.open('Eliminar esta categoria?', `Os produtos de “${category.name}” ficam sem categoria.`, 'Eliminar categoria')) return
   try { await send(`/categories/${category.id}`, 'DELETE'); await load(); void feedback.success('Categoria eliminada') } catch (e) { error.value = (e as Error).message }
 }
 function startItem(item?: MenuItem) {
@@ -66,12 +68,13 @@ async function saveItem() {
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
 async function toggleItem(item: MenuItem) { try { await send(`/items/${item.id}`, 'PATCH', { is_available: !item.is_available }); await load(); void feedback.success(item.is_available ? 'Produto indisponível' : 'Produto disponível') } catch (e) { error.value = (e as Error).message } }
-async function deleteItem(item: MenuItem) { if (!await feedback.confirm('Eliminar este produto?', `“${item.name}” será removido do menu.`, 'Eliminar produto')) return; try { await send(`/items/${item.id}`, 'DELETE'); await load(); void feedback.success('Produto eliminado') } catch (e) { error.value = (e as Error).message } }
+async function deleteItem(item: MenuItem) { if (!await confirmDialog.value?.open('Eliminar este produto?', `“${item.name}” será removido do menu.`, 'Eliminar produto')) return; try { await send(`/items/${item.id}`, 'DELETE'); await load(); void feedback.success('Produto eliminado') } catch (e) { error.value = (e as Error).message } }
 function money(value: string | number) { return new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 2 }).format(Number(value)) }
 onMounted(load)
 </script>
 <template>
   <section class="page-content">
+    <ConfirmDialog ref="confirmDialog" />
     <div class="backline"><RouterLink to="/app/menus" class="text-link"><ArrowLeft :size="15" /> Voltar aos menus</RouterLink></div>
     <div class="page-title-row"><div><span class="kicker">GESTÃO DO CARDÁPIO</span><h1>{{ menu?.name ?? 'Produtos e categorias' }}</h1><p class="muted">Organiza as secções e os pratos que chegam à mesa.</p></div><button class="button primary" @click="startItem()"><Plus :size="17" /> Adicionar produto</button></div>
     <p v-if="error" class="form-error">{{ error }}</p>

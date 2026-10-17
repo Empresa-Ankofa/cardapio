@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Controller, Get, Post, Patch, Param, ParseIntPipe, Body, Req, UseGuards } from '@nestjs/common';
 import { IsInt, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
 import { AuthGuard } from '../common/auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -12,10 +13,18 @@ class RequestDto {
 
 @Controller()
 export class PlansController {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly db: DatabaseService, private readonly config: ConfigService) {}
 
   @Get('plans')
   async plans() { return { data: await this.db.rows('SELECT id, name, slug, description, price, currency, max_menus FROM plans WHERE is_active = 1 ORDER BY price') }; }
+
+  @Get('public/contact')
+  contact() {
+    return { data: {
+      whatsapp: this.config.get<string>('PLATFORM_WHATSAPP_NUMBER')?.trim() || null,
+      email: this.config.get<string>('PLATFORM_CONTACT_EMAIL')?.trim() || null,
+    } };
+  }
 
   @Get('subscription')
   @UseGuards(AuthGuard)

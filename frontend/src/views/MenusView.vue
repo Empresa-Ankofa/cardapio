@@ -5,10 +5,12 @@ import { ArrowUpRight, Copy, Download, Edit3, ExternalLink, Plus, QrCode, Trash2
 import QRCode from 'qrcode'
 import { api, ApiFailure, send, uploadFile } from '../services/api'
 import { feedback } from '../services/feedback'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import type { Menu, Subscription } from '../types'
 
 const route = useRoute()
 const router = useRouter()
+const confirmDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const menus = ref<Menu[]>([])
 const subscription = ref<Subscription | null>(null)
 const loading = ref(false)
@@ -70,7 +72,7 @@ function selectImage(event: Event, kind: 'logo' | 'cover') {
   input.value = ''
 }
 async function togglePublish(menu: Menu) { try { await send(`/menus/${menu.id}/publish`, 'PATCH', { is_published: !menu.is_published }); void feedback.success(menu.is_published ? 'Menu despublicado' : 'Menu publicado', menu.is_published ? 'Só tu podes ver as alterações.' : 'Já podes gerar o QR Code e partilhá-lo.'); await load() } catch (e) { error.value = (e as Error).message } }
-async function removeMenu(menu: Menu) { if (!await feedback.confirm('Eliminar este menu?', `“${menu.name}” e todos os seus produtos serão eliminados.`, 'Eliminar menu')) return; try { await send(`/menus/${menu.id}`, 'DELETE'); void feedback.success('Menu eliminado'); await load() } catch (e) { error.value = (e as Error).message } }
+async function removeMenu(menu: Menu) { if (!await confirmDialog.value?.open('Eliminar este menu?', `“${menu.name}” e todos os seus produtos serão eliminados.`, 'Eliminar menu')) return; try { await send(`/menus/${menu.id}`, 'DELETE'); void feedback.success('Menu eliminado'); await load() } catch (e) { error.value = (e as Error).message } }
 async function openQr(menu: Menu) { qrMenu.value = menu; qrData.value = await QRCode.toDataURL(`${import.meta.env.VITE_PUBLIC_APP_URL ?? window.location.origin}/m/${menu.slug}`, { width: 340, margin: 2, color: { dark: '#173d2b', light: '#ffffff' } }) }
 function downloadQr() { const link = document.createElement('a'); link.href = qrData.value; link.download = `${qrMenu.value?.slug ?? 'menu'}-qr.png`; link.click() }
 async function copyUrl() { try { await navigator.clipboard.writeText(publicUrl.value); void feedback.success('Link copiado', 'Já podes partilhá-lo.'); } catch { void feedback.error('Não foi possível copiar', 'Seleciona e copia o endereço manualmente.'); } }
@@ -93,6 +95,7 @@ watch(() => form.value.name, value => { if (!editingId.value && !slugEdited.valu
 </script>
 <template>
   <section class="page-content">
+    <ConfirmDialog ref="confirmDialog" />
     <div class="page-title-row"><div><span class="kicker">A SUA COZINHA DIGITAL</span><h1>Os meus menus</h1><p class="muted">Cada menu tem o seu próprio endereço e QR Code.</p></div><button class="button primary" @click="newMenu" :disabled="limitReached"><Plus :size="17" /> Criar menu</button></div>
     <div v-if="limitReached" class="limit-banner"><span class="limit-icon"><Utensils :size="18" /></span><div><b>Atingiste o limite de menus do teu plano.</b><p>Solicita um upgrade para continuar.</p></div><RouterLink to="/app/plans" class="button small dark">Solicitar plano pago <ArrowUpRight :size="15" /></RouterLink></div>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>

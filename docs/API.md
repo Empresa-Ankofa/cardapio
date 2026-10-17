@@ -41,6 +41,7 @@ Todos os endpoints de gestão validam o proprietário no servidor. A criação d
 - `GET /requests` — solicitações próprias.
 - `POST /requests` — `{ "plan_id": 2, "message": "..." }`; regista PENDING, sem pagamento/ativação.
 - `PATCH /requests/:id/cancel` — cancela solicitação pendente própria.
+- `GET /public/contact` — contactos da plataforma para pedidos de upgrade: `{ "data": { "whatsapp": "244...", "email": "..." } }`.
 
 ## Administração
 

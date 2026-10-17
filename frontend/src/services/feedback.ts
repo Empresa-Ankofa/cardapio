@@ -48,4 +48,47 @@ export const feedback = {
     })
     return result.isConfirmed ? String(result.value ?? '') : null
   },
+
+  async contactOptions(options: { title: string; text: string; whatsapp?: string | null; email?: string | null; message: string }) {
+    const content = document.createElement('div')
+    const description = document.createElement('p')
+    description.textContent = options.text
+    content.append(description)
+    const actions = document.createElement('div')
+    actions.className = 'swal-contact-actions'
+
+    const number = options.whatsapp?.replace(/\D/g, '')
+    if (number) {
+      const link = document.createElement('a')
+      link.className = 'button primary'
+      link.href = `https://wa.me/${number}?text=${encodeURIComponent(options.message)}`
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      link.textContent = 'Continuar no WhatsApp'
+      actions.append(link)
+    }
+
+    if (options.email) {
+      const link = document.createElement('a')
+      link.className = 'button outline'
+      link.href = `mailto:${options.email}?subject=${encodeURIComponent(options.title)}&body=${encodeURIComponent(options.message)}`
+      link.textContent = 'Enviar email'
+      actions.append(link)
+    }
+
+    if (!actions.childElementCount) {
+      const hint = document.createElement('p')
+      hint.textContent = 'A equipa ainda não configurou os contactos. Podes acompanhar o pedido em “As minhas solicitações”.'
+      content.append(hint)
+    } else content.append(actions)
+
+    await Swal.fire({
+      icon: 'success',
+      title: options.title,
+      html: content,
+      showConfirmButton: false,
+      showCloseButton: true,
+      customClass: { popup: 'mesa-dialog' },
+    })
+  },
 }

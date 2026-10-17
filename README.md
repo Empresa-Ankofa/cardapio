@@ -47,7 +47,7 @@ Node.js 20.19+ ou 22.12+ (LTS recomendado), npm e MySQL 8.0+. Não utiliza Docke
    Copy-Item frontend/.env.example frontend/.env
    ```
 
-3. Edita `backend/.env` com os dados locais do MySQL. Define `JWT_SECRET` com pelo menos 32 caracteres e substitui a senha de exemplo do administrador. `PUBLIC_API_URL` pode ser definido para a origem pública da API; por omissão usa `http://localhost:3000`. Não publiques ficheiros `.env`.
+3. Edita `backend/.env` com os dados locais do MySQL. Define `JWT_SECRET` com pelo menos 32 caracteres e substitui a senha de exemplo do administrador. `PUBLIC_API_URL` pode ser definido para a origem pública da API; por omissão usa `http://localhost:3000`. Copia `PLATFORM_WHATSAPP_NUMBER` e `PLATFORM_CONTACT_EMAIL` de `backend/contact-settings.example` para `backend/.env`; usa o WhatsApp em formato internacional, apenas com dígitos. Não publiques ficheiros `.env`.
 
 4. Instala e inicia a API:
 

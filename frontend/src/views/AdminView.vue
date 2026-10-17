@@ -3,9 +3,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ArrowRight, Check, ClipboardList, Plus, Search, ShieldCheck, Tags, Users, X } from '@lucide/vue'
 import { api, send } from '../services/api'
+import { feedback } from '../services/feedback'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import type { Plan, UpgradeRequest, User } from '../types'
 type AdminUpgradeRequest = UpgradeRequest & { owner_name: string; email: string }
 const props = defineProps<{ section?: 'users' | 'plans' | 'requests' }>()
+const confirmDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const metrics = ref<Record<string, number>>({})
 const users = ref<(User & { plan: string; menu_count: number; created_at: string })[]>([])
 const plans = ref<Plan[]>([])
@@ -53,13 +56,19 @@ function editPlan(plan: Plan) {
 async function togglePlan(plan: Plan) { try { await send(`/admin/plans/${plan.id}`, 'PATCH', { is_active: !plan.is_active }); await load() } catch (e) { error.value = (e as Error).message } }
 async function toggleUser(user: User) {
   const status = user.status === 'BLOCKED' ? 'ACTIVE' : 'BLOCKED'
-  if (!confirm(`${status === 'BLOCKED' ? 'Bloquear' : 'Desbloquear'} ${user.name}?`)) return
+  if (!await confirmDialog.value?.open(`${status === 'BLOCKED' ? 'Bloquear' : 'Desbloquear'} utilizador?`, user.name, status === 'BLOCKED' ? 'Bloquear' : 'Desbloquear')) return
   try { await send(`/admin/users/${user.id}/status`, 'PATCH', { status }); await load() } catch (e) { error.value = (e as Error).message }
 }
-async function decide(item: UpgradeRequest, status: 'APPROVED' | 'REJECTED') {
-  const prompt = status === 'APPROVED' ? 'A aprovação ativa manualmente o plano (sem confirmar pagamento). Continuar?' : 'Rejeitar esta solicitação?'
-  if (!confirm(prompt)) return
-  const admin_note = window.prompt('Nota para o proprietário (opcional):') ?? ''
+async function decide(item: AdminUpgradeRequest, status: 'APPROVED' | 'REJECTED') {
+  const approval = status === 'APPROVED'
+  const accepted = await confirmDialog.value?.open(
+    approval ? 'Aprovar pedido de upgrade?' : 'Rejeitar pedido de upgrade?',
+    approval ? 'O plano será ativado manualmente. Isto não confirma nem processa qualquer pagamento.' : `O pedido de ${item.owner_name} será rejeitado.`,
+    approval ? 'Aprovar pedido' : 'Rejeitar pedido',
+  )
+  if (!accepted) return
+  const admin_note = await feedback.note('Adicionar nota?', 'Podes deixar uma mensagem para o proprietário.', 'Nota opcional…')
+  if (admin_note === null) return
   try { await send(`/admin/requests/${item.id}`, 'PATCH', { status, admin_note }); note.value = `Solicitação ${status === 'APPROVED' ? 'aprovada' : 'rejeitada'}.`; await load() } catch (e) { error.value = (e as Error).message }
 }
 onMounted(load)
@@ -68,6 +77,7 @@ watch(() => props.section, load)
 <template>
   <section class="page-content admin-content">
     <div class="page-title-row"><div><span class="kicker">ÁREA ADMINISTRATIVA</span><h1>{{ title }}</h1><p class="muted">{{ props.section ? 'Gestão da plataforma Mesa Verde.' : 'Um olhar claro sobre a plataforma.' }}</p></div><button v-if="props.section === 'plans'" class="button dark" @click="showPlanForm ? showPlanForm = false : newPlan()"><Plus :size="17" /> Novo plano</button></div>
+    <ConfirmDialog ref="confirmDialog" />
     <p v-if="error" class="form-error">{{ error }}</p><p v-if="note" class="form-success">{{ note }}</p>
     <div v-if="!props.section" class="admin-metric-grid"><RouterLink to="/admin/users" class="admin-metric"><span><Users :size="18" /> UTILIZADORES</span><b>{{ metrics.users ?? '—' }}</b><small>Contas registadas</small></RouterLink><RouterLink to="/admin" class="admin-metric"><span><Tags :size="18" /> MENUS</span><b>{{ metrics.menus ?? '—' }}</b><small>{{ metrics.published_menus ?? '—' }} publicados</small></RouterLink><RouterLink to="/admin/requests" class="admin-metric"><span><ClipboardList :size="18" /> PEDIDOS PENDENTES</span><b>{{ metrics.pending_requests ?? '—' }}</b><small>Solicitações a analisar</small></RouterLink><RouterLink to="/admin/plans" class="admin-metric"><span><ShieldCheck :size="18" /> PLANOS ATIVOS</span><b>{{ metrics.active_plans ?? '—' }}</b><small>Disponíveis para pedidos</small></RouterLink><div class="admin-shortcuts"><RouterLink to="/admin/plans">Gerir planos <ArrowRight :size="15" /></RouterLink><RouterLink to="/admin/users">Ver utilizadores <ArrowRight :size="15" /></RouterLink><RouterLink to="/admin/requests">Analisar pedidos <ArrowRight :size="15" /></RouterLink></div></div>
     <template v-if="props.section === 'users'"><div class="table-tools"><label class="search-box"><Search :size="16" /><input v-model="filter" placeholder="Pesquisar nome ou email" /></label><span class="muted">{{ visibleUsers.length }} contas</span></div><div class="table-wrap"><table><thead><tr><th>UTILIZADOR</th><th>PLANO</th><th>MENUS</th><th>ESTADO</th><th>REGISTO</th><th></th></tr></thead><tbody><tr v-for="user in visibleUsers" :key="user.id"><td><b>{{ user.name }}</b><small>{{ user.email }}</small></td><td>{{ user.plan ?? '—' }}</td><td>{{ user.menu_count ?? 0 }}</td><td><span class="status-pill" :class="user.status?.toLowerCase()">{{ statusLabel[user.status ?? 'ACTIVE'] }}</span></td><td>{{ new Date(user.created_at).toLocaleDateString('pt-PT') }}</td><td><button v-if="user.role === 'OWNER'" class="button tiny-button" @click="toggleUser(user)">{{ user.status === 'BLOCKED' ? 'Desbloquear' : 'Bloquear' }}</button></td></tr></tbody></table><p v-if="!visibleUsers.length" class="table-empty">Nenhum utilizador encontrado.</p></div></template>

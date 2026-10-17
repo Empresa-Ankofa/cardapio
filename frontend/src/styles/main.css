@@ -59,6 +59,8 @@ h3 { font-size: 16px; margin-bottom: 5px; }
 .swal2-popup.mesa-toast { box-shadow: 0 10px 32px rgba(26, 46, 31, .16); }
 .swal2-popup.mesa-dialog .swal2-title { color: var(--ink); font-size: 20px; }
 .swal2-popup .swal2-html-container { color: #657067; font-size: 13px; }
+.swal-contact-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 17px; }
+.swal-contact-actions a { min-width: 145px; text-decoration: none; }
 .swal2-popup .swal2-confirm { background: var(--green) !important; border-radius: 5px !important; }
 .swal2-popup .swal2-cancel { background: #eef0ea !important; color: #4f5d52 !important; border-radius: 5px !important; }
 .swal2-popup .swal2-input, .swal2-popup .swal2-textarea { border-color: var(--line); border-radius: 4px; font-size: 13px; }
