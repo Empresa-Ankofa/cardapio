@@ -1,0 +1,95 @@
+name: Deploy to cPanel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Test and build backend
+        working-directory: backend
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_API_URL: https://api.cardapio.ankofa.com/api
+          VITE_PUBLIC_APP_URL: https://cardapio.ankofa.com
+        run: |
+          npm ci
+          npm run build
+
+      - name: Deploy built files to cPanel
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.CPANEL_SSH_PRIVATE_KEY_ }}
+          SSH_PASSPHRASE: ${{ secrets.CPANEL_SSH_PASSPHRASE }}
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+        run: |
+          set -euo pipefail
+
+          for secret_name in SSH_PRIVATE_KEY SSH_HOST SSH_PORT SSH_USER; do
+            if [[ -z "${!secret_name}" ]]; then
+              echo "Missing GitHub Actions secret: $secret_name"
+              exit 1
+            fi
+          done
+
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/cpanel_deploy"
+          chmod 600 "$HOME/.ssh/cpanel_deploy"
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k >/dev/null' EXIT
+
+          if [[ -n "$SSH_PASSPHRASE" ]]; then
+            cat > "$RUNNER_TEMP/ssh-askpass" <<'ASKPASS'
+          #!/bin/sh
+          printf '%s\n' "$SSH_PASSPHRASE"
+          ASKPASS
+            chmod 700 "$RUNNER_TEMP/ssh-askpass"
+            export DISPLAY=:0
+            export SSH_ASKPASS="$RUNNER_TEMP/ssh-askpass"
+            export SSH_ASKPASS_REQUIRE=force
+            setsid -w ssh-add "$HOME/.ssh/cpanel_deploy" < /dev/null
+          else
+            ssh-add "$HOME/.ssh/cpanel_deploy"
+          fi
+
+          ssh-keyscan -H -p "$SSH_PORT" "$SSH_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+          ssh_options="-p $SSH_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
+          remote="$SSH_USER@$SSH_HOST"
+          backend_root=/home/ankofaco/apps/cardapio/backend-app
+          frontend_root=/home/ankofaco/apps/cardapio/frontend/dist
+
+          ssh $ssh_options "$remote" "mkdir -p '$backend_root/dist' '$backend_root/uploads' '$backend_root/tmp' '$frontend_root'"
+
+          rsync -az --delete -e "ssh $ssh_options" backend/dist/ "$remote:$backend_root/dist/"
+          rsync -az -e "ssh $ssh_options" backend/package.json backend/package-lock.json "$remote:$backend_root/"
+          rsync -az --delete -e "ssh $ssh_options" frontend/dist/ "$remote:$frontend_root/"
+
+          ssh $ssh_options "$remote" ". /home/ankofaco/nodevenv/apps/cardapio/backend-app/20/bin/activate && cd '$backend_root' && npm ci --omit=dev && touch tmp/restart.txt"
