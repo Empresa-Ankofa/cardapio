@@ -53,4 +53,4 @@ jobs:
 
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
             -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
-            '. /home/ankofaco/nodevenv/apps/cardapio/backend-app/20/bin/activate && cd /home/ankofaco/apps/cardapio/backend-app && printf "Connected to application root: %s\n" "$PWD" && node --version && npm --version'
+            '. /home/ankofaco/nodevenv/apps/cardapio/backend-app/20/bin/activate && cd /home/ankofaco/apps/cardapio/backend-app && printf "Connected to application root: %s\n" "$PWD" && node --version && npm --version && printf "rsync: " && (command -v rsync || echo unavailable) && printf "Backend folder: " && test -d /home/ankofaco/apps/cardapio/backend-app && echo present && printf "Frontend dist: " && if test -d /home/ankofaco/apps/cardapio/frontend/dist; then echo present; else echo missing; fi && printf "Backend root entries (names only):\n" && find /home/ankofaco/apps/cardapio/backend-app -maxdepth 1 -mindepth 1 -printf "%f\n" | sort'
