@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showLocalizedValidation } from './services/form-validation'
+import MediaLoading from './components/MediaLoading.vue'
 
 const router = useRouter()
 function onSessionExpired() { router.push('/login') }
@@ -14,4 +15,4 @@ onUnmounted(() => {
 	document.removeEventListener('invalid', showLocalizedValidation, true)
 })
 </script>
-<template><RouterView /></template>
+<template><RouterView /><MediaLoading /></template>

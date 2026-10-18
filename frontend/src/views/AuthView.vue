@@ -86,7 +86,8 @@ async function submit() {
                 placeholder="Nome que os clientes vão reconhecer" /></label></template>
           <label v-if="!registrationPending">Email<input v-model.trim="form.email" type="email" autocomplete="email"
               required placeholder="nome@restaurante.ao" /></label>
-          <label v-else>Email<input :value="form.email" type="email" readonly /></label>
+          <label v-else>Email<input :value="form.email" type="email" readonly aria-describedby="email-confirmation-hint" /></label>
+          <small v-if="registrationPending" id="email-confirmation-hint">Abre a tua caixa de email e clica no link para confirmar a conta.</small>
             <p v-if="notice" class="form-success" role="status">{{ notice }}</p>
           <label v-if="!registrationPending">Palavra-passe<span class="password-wrap"><input v-model="form.password"
                 :type="reveal ? 'text' : 'password'" :autocomplete="registering ? 'new-password' : 'current-password'"

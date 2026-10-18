@@ -78,6 +78,12 @@ Para envio SMTP pelo cPanel, configura no Node.js Setup `SMTP_HOST`, `SMTP_PORT`
 
 Em “Criar conta”, indica os teus dados e abre o link enviado por email; a confirmação cria a conta OWNER e o plano Free e inicia a sessão. O link expira em 24 horas. Se expirar, inicia sessão com os dados usados no registo para receber um novo link. No login, “Esqueci-me da palavra-passe” envia um link válido por 20 minutos. Em “Perfil e empresa” podes atualizar nome, logótipo e foto. Cria menus, carrega imagens, adiciona produtos e publica.
 
+Após o envio da confirmação, o email aparece a cinzento e só de leitura, com indicação para abrir a caixa de email. O endereço público do menu também é só de leitura e acompanha o nome automaticamente, sem acentos ou caracteres especiais. Ao mudar o nome de um menu existente e guardar, o link público muda; volta a descarregar e partilhar o QR Code atualizado.
+
+Após criar um menu, a lista “Os meus menus” é atualizada sem redirecionamento. Usa o botão “Produtos” no cartão do menu para adicionar produtos quando quiseres.
+
+A preparação de imagens e vídeos e os uploads mostram um indicador central e bloqueiam temporariamente a interação. A percentagem corresponde ao envio real dos ficheiros (ponderada pelo tamanho quando há vários); a validação local e a espera pela resposta do servidor são indicadas como processamento, sem simular percentagens. Os ficheiros escolhidos no formulário de menu são enviados ao guardar.
+
 As imagens são guardadas em `backend/uploads/companies/{userId}/menus/{menuId}`, `backend/uploads/companies/{userId}/brand` e `backend/uploads/users/{userId}/profile`. A pasta não está no `.gitignore` e contém um `.gitkeep`, conforme pedido. Se adicionares imagens carregadas ao GitHub, elas passam a fazer parte do repositório; não uses fotos privadas ou dados que não devam ser públicos.
 
 O plano Free aceita três menus. Na tentativa do quarto, a API responde com `403 MENU_LIMIT_REACHED`; a interface encaminha para os planos. Um pedido permanece pendente até um administrador o aprovar/rejeitar. A aprovação nesta demo é ativação manual, sem confirmação nem processamento de pagamento.

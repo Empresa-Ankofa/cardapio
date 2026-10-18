@@ -1,5 +1,6 @@
 import { endSession, session } from './session'
 import type { ApiError } from '../types'
+import { withMediaLoading, type UploadProgress } from './media-loading'
 
 const baseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api'
 export class ApiFailure extends Error {
@@ -21,8 +22,39 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   return body?.data as T
 }
 export const send = <T>(path: string, method: string, value?: unknown) => api<T>(path, { method, body: value === undefined ? undefined : JSON.stringify(value) })
-export function uploadFile<T>(path: string, file: File) {
-  const body = new FormData()
-  body.append('file', file)
-  return api<T>(path, { method: 'POST', body })
+export function uploadFile<T>(path: string, file: File, onProgress?: UploadProgress): Promise<T> {
+  const upload = (report: UploadProgress) => new Promise<T>((resolve, reject) => {
+    const body = new FormData()
+    body.append('file', file)
+    const request = new XMLHttpRequest()
+    request.open('POST', `${baseUrl}${path}`)
+    if (session.token) request.setRequestHeader('Authorization', `Bearer ${session.token}`)
+    request.timeout = 120_000
+    request.upload.onprogress = event => {
+      if (event.lengthComputable) report(event.loaded / event.total * 100)
+    }
+    request.onload = () => {
+      if (request.status === 401 && session.token) {
+        endSession()
+        window.dispatchEvent(new Event('mesa-session-expired'))
+      }
+      try {
+        const response = request.status === 204 ? null : JSON.parse(request.responseText)
+        if (request.status < 200 || request.status >= 300) {
+          reject(new ApiFailure(response ?? { statusCode: request.status, code: 'UPLOAD_ERROR', message: 'Não foi possível carregar o ficheiro.' }))
+          return
+        }
+        report(100)
+        resolve(response?.data as T)
+      } catch {
+        reject(new Error('O servidor devolveu uma resposta inválida ao carregar o ficheiro.'))
+      }
+    }
+    request.onerror = () => reject(new Error('Não foi possível contactar o servidor para carregar o ficheiro.'))
+    request.ontimeout = () => reject(new Error('O carregamento demorou demasiado. Tenta novamente.'))
+    request.onabort = () => reject(new Error('O carregamento foi interrompido.'))
+    report(0)
+    request.send(body)
+  })
+  return onProgress ? upload(onProgress) : withMediaLoading('A carregar o ficheiro…', upload)
 }

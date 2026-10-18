@@ -5,6 +5,7 @@ import { ArrowUpRight, Copy, Download, Edit3, ExternalLink, Plus, Printer, QrCod
 import QRCode from 'qrcode'
 import { api, ApiFailure, send, uploadFile } from '../services/api'
 import { feedback } from '../services/feedback'
+import { withMediaLoading, type UploadProgress } from '../services/media-loading'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { session } from '../services/session'
 import type { Menu, Subscription } from '../types'
@@ -23,7 +24,6 @@ const qrMenu = ref<Menu | null>(null)
 const qrData = ref('')
 const qrSvgData = ref('')
 const publishingMenuId = ref<number | null>(null)
-const slugEdited = ref(false)
 const form = ref({ name: '', slug: '', description: '', logo_url: '', cover_url: '', video_url: '', phone: '', address: '' })
 const logoFile = ref<File | null>(null)
 const coverFile = ref<File | null>(null)
@@ -33,8 +33,8 @@ const menuStatus = computed(() => route.query.status === 'published' || route.qu
 const visibleMenus = computed(() => menus.value.filter(menu => menuStatus.value === 'all' || (menuStatus.value === 'published' ? menu.is_published : !menu.is_published)))
 const publicUrl = computed(() => qrMenu.value ? `${import.meta.env.VITE_PUBLIC_APP_URL ?? window.location.origin}/m/${qrMenu.value.slug}` : '')
 function slugify(value: string) { return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') }
-function newMenu() { editingId.value = null; slugEdited.value = false; logoFile.value = null; coverFile.value = null; videoFile.value = null; form.value = { name: '', slug: '', description: '', logo_url: '', cover_url: '', video_url: '', phone: '', address: '' }; showForm.value = true; error.value = '' }
-function editMenu(menu: Menu) { editingId.value = menu.id; slugEdited.value = true; logoFile.value = null; coverFile.value = null; videoFile.value = null; form.value = { name: menu.name, slug: menu.slug, description: menu.description ?? '', logo_url: menu.logo_url ?? '', cover_url: menu.cover_url ?? '', video_url: menu.video_url ?? '', phone: menu.phone ?? '', address: menu.address ?? '' }; showForm.value = true; error.value = '' }
+function newMenu() { editingId.value = null; logoFile.value = null; coverFile.value = null; videoFile.value = null; form.value = { name: '', slug: '', description: '', logo_url: '', cover_url: '', video_url: '', phone: '', address: '' }; showForm.value = true; error.value = '' }
+function editMenu(menu: Menu) { editingId.value = menu.id; logoFile.value = null; coverFile.value = null; videoFile.value = null; form.value = { name: menu.name, slug: menu.slug, description: menu.description ?? '', logo_url: menu.logo_url ?? '', cover_url: menu.cover_url ?? '', video_url: menu.video_url ?? '', phone: menu.phone ?? '', address: menu.address ?? '' }; showForm.value = true; error.value = '' }
 async function load() { loading.value = true; try { [menus.value, subscription.value] = await Promise.all([api<Menu[]>('/menus'), api<Subscription>('/subscription')]) } catch (e) { error.value = (e as Error).message } finally { loading.value = false } }
 function setMenuStatus(status: 'all' | 'published' | 'draft') {
   const query = { ...route.query }
@@ -43,8 +43,17 @@ function setMenuStatus(status: 'all' | 'published' | 'draft') {
   void router.replace({ query })
 }
 async function save() {
+  if (saving.value) return
+  if (logoFile.value || coverFile.value || videoFile.value) {
+    await withMediaLoading('A carregar imagens e vídeos…', saveMenu)
+  } else await saveMenu()
+}
+async function saveMenu(report?: UploadProgress) {
   saving.value = true; error.value = ''
   try {
+    const totalBytes = (logoFile.value?.size ?? 0) + (coverFile.value?.size ?? 0) + (videoFile.value?.size ?? 0)
+    let completedBytes = 0
+    const progressFor = (file: File): UploadProgress => percentage => report?.((completedBytes + file.size * percentage / 100) / totalBytes * 100)
     const menuData = { ...form.value, slug: slugify(form.value.slug || form.value.name), logo_url: form.value.logo_url || null, cover_url: form.value.cover_url || null, video_url: form.value.video_url || null }
     let createdId: number | null = null
     if (editingId.value) await send(`/menus/${editingId.value}`, 'PATCH', menuData)
@@ -54,15 +63,18 @@ async function save() {
     }
     const menuId = editingId.value!
     if (logoFile.value) {
-      form.value.logo_url = (await uploadFile<{ url: string }>(`/uploads/menus/${menuId}`, logoFile.value)).url
+      form.value.logo_url = (await uploadFile<{ url: string }>(`/uploads/menus/${menuId}`, logoFile.value, progressFor(logoFile.value))).url
+      completedBytes += logoFile.value.size
       logoFile.value = null
     }
     if (coverFile.value) {
-      form.value.cover_url = (await uploadFile<{ url: string }>(`/uploads/menus/${menuId}`, coverFile.value)).url
+      form.value.cover_url = (await uploadFile<{ url: string }>(`/uploads/menus/${menuId}`, coverFile.value, progressFor(coverFile.value))).url
+      completedBytes += coverFile.value.size
       coverFile.value = null
     }
     if (videoFile.value) {
-      form.value.video_url = (await uploadFile<{ url: string }>(`/uploads/menus/${menuId}/video`, videoFile.value)).url
+      form.value.video_url = (await uploadFile<{ url: string }>(`/uploads/menus/${menuId}/video`, videoFile.value, progressFor(videoFile.value))).url
+      completedBytes += videoFile.value.size
       videoFile.value = null
     }
     if (createdId || menuData.logo_url !== form.value.logo_url || menuData.cover_url !== form.value.cover_url || menuData.video_url !== (form.value.video_url || null)) {
@@ -70,22 +82,42 @@ async function save() {
     }
     showForm.value = false
     if (createdId) {
-      void feedback.success('Menu criado', 'Vamos adicionar os primeiros produtos.')
-      await router.push(`/app/menus/${createdId}/items`)
-      return
-    }
-    void feedback.success('Menu atualizado')
+      void feedback.success('Menu criado', 'Podes adicionar produtos através do botão Produtos no menu.')
+    } else void feedback.success('Menu atualizado')
     await load()
   } catch (e) { error.value = e instanceof ApiFailure ? e.message : 'Não foi possível guardar o menu.' }
   finally { saving.value = false }
 }
-function selectImage(event: Event, kind: 'logo' | 'cover') {
+async function selectImage(event: Event, kind: 'logo' | 'cover') {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
-  if (kind === 'logo') logoFile.value = file
-  else coverFile.value = file
-  input.value = ''
+  error.value = ''
+  try {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      throw new Error('Seleciona uma imagem PNG, JPEG ou WebP com até 5 MB.')
+    }
+    await withMediaLoading('A preparar a imagem…', () => new Promise<void>((resolve, reject) => {
+      const image = new Image()
+      const url = URL.createObjectURL(file)
+      const finish = (failure?: string) => {
+        window.clearTimeout(timeout)
+        image.onload = null
+        image.onerror = null
+        image.src = ''
+        URL.revokeObjectURL(url)
+        if (failure) reject(new Error(failure))
+        else resolve()
+      }
+      const timeout = window.setTimeout(() => finish('A imagem demorou demasiado a abrir. Tenta outra imagem.'), 15_000)
+      image.onload = () => finish()
+      image.onerror = () => finish('Não foi possível abrir a imagem. Seleciona um ficheiro válido.')
+      image.src = url
+    }))
+    if (kind === 'logo') logoFile.value = file
+    else coverFile.value = file
+  } catch (e) { error.value = (e as Error).message }
+  finally { input.value = '' }
 }
 async function selectVideo(event: Event) {
   const input = event.target as HTMLInputElement
@@ -98,20 +130,35 @@ async function selectVideo(event: Event) {
     input.value = ''
     return
   }
-  const url = URL.createObjectURL(file)
-  const duration = await new Promise<number>((resolve) => {
-    const preview = document.createElement('video')
-    const finish = (value: number) => { URL.revokeObjectURL(url); resolve(value) }
-    preview.onloadedmetadata = () => finish(preview.duration)
-    preview.onerror = () => finish(Number.NaN)
-    preview.src = url
-  })
-  if (!Number.isFinite(duration) || duration <= 0 || duration > 15) {
-    error.value = 'O vídeo deve ter até 15 segundos e estar num formato válido.'
-    input.value = ''
-    return
-  }
-  videoFile.value = file
+  try {
+    await withMediaLoading('A preparar o vídeo…', async () => {
+      const duration = await new Promise<number>((resolve, reject) => {
+        const url = URL.createObjectURL(file)
+        const preview = document.createElement('video')
+        const finish = (failure?: string) => {
+          const duration = preview.duration
+          window.clearTimeout(timeout)
+          preview.onloadedmetadata = null
+          preview.onerror = null
+          preview.removeAttribute('src')
+          preview.load()
+          URL.revokeObjectURL(url)
+          if (failure) reject(new Error(failure))
+          else resolve(duration)
+        }
+        const timeout = window.setTimeout(() => finish('O vídeo demorou demasiado a abrir. Tenta outro ficheiro.'), 15_000)
+        preview.preload = 'metadata'
+        preview.onloadedmetadata = () => finish()
+        preview.onerror = () => finish('Não foi possível abrir o vídeo. Seleciona um ficheiro válido.')
+        preview.src = url
+      })
+      if (!Number.isFinite(duration) || duration <= 0 || duration > 15) {
+        throw new Error('O vídeo deve ter até 15 segundos e estar num formato válido.')
+      }
+      videoFile.value = file
+    })
+  } catch (e) { error.value = (e as Error).message }
+  finally { input.value = '' }
 }
 async function togglePublish(menu: Menu) {
   if (publishingMenuId.value !== null) return
@@ -166,7 +213,7 @@ onMounted(async () => {
     await router.replace({ query })
   }
 })
-watch(() => form.value.name, value => { if (!editingId.value && !slugEdited.value) form.value.slug = slugify(value) })
+watch(() => form.value.name, value => { form.value.slug = slugify(value) }, { flush: 'sync' })
 </script>
 <template>
   <section class="page-content">
@@ -178,7 +225,7 @@ watch(() => form.value.name, value => { if (!editingId.value && !slugEdited.valu
     <div v-if="showForm" class="editor-panel"><div class="panel-heading"><div><span class="kicker">{{ editingId ? 'ATUALIZAR' : 'NOVO CARDÁPIO' }}</span><h2>{{ editingId ? 'Editar menu' : 'Dá nome à tua mesa.' }}</h2></div><button class="icon-button" aria-label="Fechar" @click="showForm = false"><X :size="18" /></button></div>
       <form class="menu-form" @submit.prevent="save">
         <label>Nome do menu<input v-model.trim="form.name" required maxlength="160" placeholder="Menu Principal" /></label>
-        <label>Endereço público<div class="slug-input"><span>/m/</span><input v-model.trim="form.slug" required maxlength="160" placeholder="menu-principal" @input="slugEdited = true" @blur="form.slug = slugify(form.slug)" /></div><small>O endereço será ajustado para minúsculas, sem acentos ou caracteres especiais.</small></label>
+        <label>Endereço público<div class="slug-input"><span>/m/</span><input :value="form.slug" readonly placeholder="menu-principal" aria-describedby="menu-slug-hint" /></div><small id="menu-slug-hint" aria-live="polite">Gerado automaticamente a partir do nome: /m/{{ form.slug }}{{ editingId ? ' · Alterar o nome muda o link público e o QR Code.' : '' }}</small></label>
         <label class="wide">Descrição<textarea v-model.trim="form.description" rows="2" maxlength="1500" placeholder="Conta um pouco sobre a tua cozinha…" /></label>
         <label>Logótipo do cardápio<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="saving" @change="selectImage($event, 'logo')" /><small>{{ logoFile?.name || (form.logo_url ? 'Imagem atual mantida se não escolheres outra.' : 'PNG, JPEG ou WebP · até 5 MB') }}</small></label>
         <label>Imagem de capa<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="saving" @change="selectImage($event, 'cover')" /><small>{{ coverFile?.name || (form.cover_url ? 'Imagem atual mantida se não escolheres outra.' : 'PNG, JPEG ou WebP · até 5 MB') }}</small></label>
