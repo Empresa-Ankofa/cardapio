@@ -6,6 +6,7 @@ import QRCode from 'qrcode'
 import { api, ApiFailure, send, uploadFile } from '../services/api'
 import { feedback } from '../services/feedback'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { session } from '../services/session'
 import type { Menu, Subscription } from '../types'
 
 const route = useRoute()
@@ -20,6 +21,7 @@ const showForm = ref(false)
 const editingId = ref<number | null>(null)
 const qrMenu = ref<Menu | null>(null)
 const qrData = ref('')
+const qrSvgData = ref('')
 const slugEdited = ref(false)
 const form = ref({ name: '', slug: '', description: '', logo_url: '', cover_url: '', phone: '', address: '' })
 const logoFile = ref<File | null>(null)
@@ -73,8 +75,27 @@ function selectImage(event: Event, kind: 'logo' | 'cover') {
 }
 async function togglePublish(menu: Menu) { try { await send(`/menus/${menu.id}/publish`, 'PATCH', { is_published: !menu.is_published }); void feedback.success(menu.is_published ? 'Menu despublicado' : 'Menu publicado', menu.is_published ? 'Só tu podes ver as alterações.' : 'Já podes gerar o QR Code e partilhá-lo.'); await load() } catch (e) { error.value = (e as Error).message } }
 async function removeMenu(menu: Menu) { if (!await confirmDialog.value?.open('Eliminar este menu?', `“${menu.name}” e todos os seus produtos serão eliminados.`, 'Eliminar menu')) return; try { await send(`/menus/${menu.id}`, 'DELETE'); void feedback.success('Menu eliminado'); await load() } catch (e) { error.value = (e as Error).message } }
-async function openQr(menu: Menu) { qrMenu.value = menu; qrData.value = await QRCode.toDataURL(`${import.meta.env.VITE_PUBLIC_APP_URL ?? window.location.origin}/m/${menu.slug}`, { width: 340, margin: 2, color: { dark: '#173d2b', light: '#ffffff' } }) }
+async function openQr(menu: Menu) {
+  qrMenu.value = menu
+  const url = `${import.meta.env.VITE_PUBLIC_APP_URL ?? window.location.origin}/m/${menu.slug}`
+  const options = { errorCorrectionLevel: 'H' as const, margin: 3, color: { dark: '#173d2b', light: '#ffffff' } }
+  const [svg, png] = await Promise.all([
+    QRCode.toString(url, { ...options, type: 'svg', width: 720 }),
+    QRCode.toDataURL(url, { ...options, width: 1200 }),
+  ])
+  qrSvgData.value = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  qrData.value = png
+}
 function downloadQr() { const link = document.createElement('a'); link.href = qrData.value; link.download = `${qrMenu.value?.slug ?? 'menu'}-qr.png`; link.click() }
+function downloadQrSvg() {
+  const svg = decodeURIComponent(qrSvgData.value.split(',')[1] ?? '')
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${qrMenu.value?.slug ?? 'menu'}-qr.svg`
+  link.click()
+  URL.revokeObjectURL(url)
+}
 async function copyUrl() { try { await navigator.clipboard.writeText(publicUrl.value); void feedback.success('Link copiado', 'Já podes partilhá-lo.'); } catch { void feedback.error('Não foi possível copiar', 'Seleciona e copia o endereço manualmente.'); } }
 function printQr() { window.print() }
 onMounted(async () => {
@@ -113,6 +134,22 @@ watch(() => form.value.name, value => { if (!editingId.value && !slugEdited.valu
     </div>
     <div v-if="loading" class="loading-state">A carregar menus…</div><div v-else-if="!menus.length" class="empty-state"><span class="empty-mark"><Utensils :size="22" /></span><h3>O primeiro menu está à tua espera.</h3><p>Começa com o menu principal e adiciona produtos quando estiveres pronto.</p><button class="button primary" @click="newMenu"><Plus :size="16" /> Criar primeiro menu</button></div>
     <div v-else class="menu-grid"><article v-for="menu in menus" :key="menu.id" class="menu-card"><div class="menu-cover" :style="menu.cover_url ? { backgroundImage: `linear-gradient(0deg, rgba(20,39,27,.35), transparent), url('${menu.cover_url}')` } : undefined"><span class="status-pill" :class="menu.is_published ? 'published' : 'draft'">{{ menu.is_published ? 'Publicado' : 'Rascunho' }}</span><button class="icon-button cover-edit" title="Editar menu" @click="editMenu(menu)"><Edit3 :size="16" /></button></div><div class="menu-card-body"><div class="menu-card-title"><div><h2>{{ menu.name }}</h2><p>{{ menu.product_count ?? 0 }} produtos · <span>/m/{{ menu.slug }}</span></p></div></div><div class="menu-actions"><RouterLink class="button small outline" :to="`/app/menus/${menu.id}/items`"><Utensils :size="15" /> Produtos</RouterLink><button class="button small outline" @click="openQr(menu)"><QrCode :size="15" /> QR Code</button><button class="icon-button danger-hover" title="Eliminar menu" @click="removeMenu(menu)"><Trash2 :size="16" /></button></div><div class="publish-row"><button class="text-link" @click="togglePublish(menu)">{{ menu.is_published ? 'Despublicar' : 'Publicar menu' }}</button><a v-if="menu.is_published" :href="`/m/${menu.slug}`" target="_blank" rel="noreferrer" class="text-link">Abrir menu <ExternalLink :size="14" /></a><span v-else class="muted tiny">Só tu podes ver</span></div></div></article></div>
-    <div v-if="qrMenu" class="modal-backdrop" @click.self="qrMenu = null"><section class="qr-dialog"><button class="icon-button close-modal" aria-label="Fechar" @click="qrMenu = null"><X :size="18" /></button><span class="kicker">QR CODE DA MESA</span><h2>{{ qrMenu.name }}</h2><div class="qr-frame"><img :src="qrData" :alt="`QR Code para ${qrMenu.name}`" /></div><a class="qr-url" :href="publicUrl" target="_blank" rel="noreferrer">{{ publicUrl }} <ExternalLink :size="14" /></a><p v-if="!qrMenu.is_published" class="form-error">Publica este menu antes de partilhar o QR Code.</p><div class="qr-actions"><button class="button outline" @click="copyUrl"><Copy :size="16" /> Copiar URL</button><button class="button primary" @click="downloadQr"><Download :size="16" /> Descarregar PNG</button><button class="button quiet print-button" @click="printQr">Imprimir</button></div></section></div>
+    <div v-if="qrMenu" class="modal-backdrop" @click.self="qrMenu = null"><section class="qr-dialog" role="dialog" aria-modal="true" aria-label="Cartão de mesa com QR Code">
+      <button class="icon-button close-modal qr-screen-only" aria-label="Fechar" @click="qrMenu = null"><X :size="18" /></button>
+      <div class="printable-qr-card">
+        <header class="print-brand"><img v-if="session.user?.company_logo_url" :src="session.user.company_logo_url" :alt="''" /><span v-else class="print-brand-mark">C</span><div><small>UMA EXPERIÊNCIA DE</small><strong>{{ session.user?.company_name || session.user?.name || 'Cardápio' }}</strong></div></header>
+        <div class="print-rule"></div>
+        <span class="print-card-kicker">CARDÁPIO DIGITAL</span>
+        <h2>{{ qrMenu.name }}</h2>
+        <p class="print-card-call">Aponte a câmara e descubra os nossos pratos.</p>
+        <img class="print-qr-code" :src="qrSvgData" :alt="`QR Code para ${qrMenu.name}`" />
+        <span class="print-card-hint">ABRA A CÂMARA DO SEU TELEMÓVEL</span>
+        <a class="print-card-url" :href="publicUrl">{{ publicUrl }}</a>
+        <footer v-if="qrMenu.phone || qrMenu.address" class="print-card-contact"><span v-if="qrMenu.phone">{{ qrMenu.phone }}</span><span v-if="qrMenu.phone && qrMenu.address"> · </span><span v-if="qrMenu.address">{{ qrMenu.address }}</span></footer>
+        <div class="print-card-footer">PREPARADO COM CUIDADO · {{ session.user?.company_name || 'CARDÁPIO' }}</div>
+      </div>
+      <p v-if="!qrMenu.is_published" class="form-error qr-screen-only">Publica este menu antes de partilhar o código.</p>
+      <div class="qr-actions qr-screen-only"><button class="button outline" @click="copyUrl"><Copy :size="16" /> Copiar link</button><button class="button outline" :disabled="!qrMenu.is_published" @click="downloadQrSvg"><Download :size="16" /> Descarregar SVG</button><button class="button primary" :disabled="!qrMenu.is_published" @click="downloadQr"><Download :size="16" /> Descarregar PNG</button><button class="button quiet print-button" :disabled="!qrMenu.is_published" @click="printQr">Imprimir</button></div>
+    </section></div>
   </section>
 </template>
