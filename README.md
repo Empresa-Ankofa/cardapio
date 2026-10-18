@@ -5,6 +5,7 @@ SaaS de demonstração para criar, gerir e publicar cardápios digitais com URL 
 ## Funcionalidades
 
 - Registo e login de proprietários com senha bcrypt e token JWT.
+- Recuperação de palavra-passe por email SMTP com token de uso único e validade de 20 minutos.
 - Subscrição Free automática e limite de 3 menus aplicado numa transação MySQL.
 - Criação, edição, publicação e remoção de menus; gestão de categorias e produtos.
 - Identidade pública da empresa (nome e logótipo) separada do nome de cada cardápio.
@@ -47,7 +48,7 @@ Node.js 20.19+ ou 22.12+ (LTS recomendado), npm e MySQL 8.0+. Não utiliza Docke
    Copy-Item frontend/.env.example frontend/.env
    ```
 
-3. Edita `backend/.env` com os dados locais do MySQL. Define `JWT_SECRET` com pelo menos 32 caracteres e substitui a senha de exemplo do administrador. `PUBLIC_API_URL` pode ser definido para a origem pública da API; por omissão usa `http://localhost:3000`. Copia `PLATFORM_WHATSAPP_NUMBER` e `PLATFORM_CONTACT_EMAIL` de `backend/contact-settings.example` para `backend/.env`; usa o WhatsApp em formato internacional, apenas com dígitos. Não publiques ficheiros `.env`.
+3. Edita `backend/.env` com os dados locais do MySQL. Define `JWT_SECRET` com pelo menos 32 caracteres e substitui a senha de exemplo do administrador. `PUBLIC_API_URL` pode ser definido para a origem pública da API; por omissão usa `http://localhost:3000`. Copia `PLATFORM_WHATSAPP_NUMBER` e `PLATFORM_CONTACT_EMAIL` de `backend/contact-settings.example` para `backend/.env`; usa o WhatsApp em formato internacional, apenas com dígitos. Para recuperação de senha, configura também as variáveis de `backend/mail-settings.example` no ambiente do backend. Não publiques ficheiros `.env` nem senhas.
 
 4. Instala e inicia a API:
 
@@ -68,6 +69,8 @@ Node.js 20.19+ ou 22.12+ (LTS recomendado), npm e MySQL 8.0+. Não utiliza Docke
    ```
 
    Abre `http://localhost:5173`. Se a API ou frontend usarem outros endereços, atualiza `FRONTEND_URL`, `VITE_API_URL` e `VITE_PUBLIC_APP_URL`.
+
+Para envio SMTP pelo cPanel, configura no Node.js Setup `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` e `SMTP_FROM` conforme `backend/mail-settings.example`. A senha da caixa de email deve ficar apenas no ambiente do servidor, nunca no GitHub.
 
 ## Utilização
 
@@ -99,8 +102,9 @@ O conjunto automatizado atual tem testes unitários para o limite e endpoint de 
 - A sessão fica em `localStorage` para sobreviver a reloads e é revalidada em `/auth/me`; XSS pode expor tokens, por isso em produção deve migrar para cookie `HttpOnly`, `Secure` e `SameSite`.
 - Os uploads são locais ao servidor; não há armazenamento externo, processamento/redimensionamento ou backup automático.
 - A ativação do upgrade é manual; não existe pagamento.
+- A recuperação por email só funciona depois de configurar SMTP no backend e aplicar a tabela `password_reset_tokens` com `database/schema.sql`.
 - A limitação básica de login mantém contadores em memória e não substitui proteção de produção distribuída.
-- Não há recuperação de senha, refresh token, auditoria administrativa ou política de retenção.
+- Não há refresh token, auditoria administrativa ou política de retenção; a recuperação depende da disponibilidade e dos limites SMTP do alojamento.
 - Não foi possível validar operações contra MySQL neste ambiente se o serviço/cliente não estiver instalado e ativo.
 
 ## Antes de produção

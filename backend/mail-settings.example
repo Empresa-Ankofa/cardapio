@@ -1,0 +1,7 @@
+# Copia estas variaveis para backend/.env ou Node.js Setup do cPanel.
+SMTP_HOST=cardapio.ankofa.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=suporte@cardapio.ankofa.com
+SMTP_PASSWORD=SUBSTITUIR_PELA_SENHA_DA_CAIXA
+SMTP_FROM=suporte@cardapio.ankofa.com

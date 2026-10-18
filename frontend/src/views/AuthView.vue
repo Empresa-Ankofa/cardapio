@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { Leaf, ArrowRight, Eye, EyeOff } from '@lucide/vue'
 import { ApiFailure, send } from '../services/api'
 import { beginSession } from '../services/session'
@@ -42,7 +42,7 @@ async function submit() {
         <label v-if="registering">Confirmar senha<input v-model="form.confirm" type="password" autocomplete="new-password" required placeholder="Repete a senha" /></label>
         <p v-if="error" class="form-error" role="alert">{{ error }}</p>
         <button class="button primary full" type="submit" :disabled="busy">{{ busy ? 'A processar…' : registering ? 'Criar conta' : 'Entrar' }}<ArrowRight v-if="!busy" :size="17" /></button>
-      </form><p class="auth-switch">{{ registering ? 'Já tens conta?' : 'Ainda não tens conta?' }} <button @click="registering = !registering; error = ''">{{ registering ? 'Entrar' : 'Criar conta' }}</button></p><small class="auth-note">Ao criares conta, recebes o plano Free com até 3 menus.</small>
+      </form><div class="auth-links"><RouterLink v-if="!registering" to="/forgot-password">Esqueci-me da palavra-passe</RouterLink><p class="auth-switch">{{ registering ? 'Já tens conta?' : 'Ainda não tens conta?' }} <button @click="registering = !registering; error = ''">{{ registering ? 'Entrar' : 'Criar conta' }}</button></p></div><small v-if="registering" class="auth-note">Ao criares conta, recebes o plano Free com até 3 menus.</small>
     </div><div class="auth-copyright">© 2026 Cardápio <span>Uma mesa, muitas histórias.</span></div></section>
   </main>
 </template>
