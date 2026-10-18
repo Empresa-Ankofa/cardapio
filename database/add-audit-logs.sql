@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  actor_user_id BIGINT UNSIGNED NULL,
+  actor_name VARCHAR(120) NULL,
+  actor_email VARCHAR(190) NULL,
+  actor_role VARCHAR(30) NULL,
+  action VARCHAR(255) NOT NULL,
+  method VARCHAR(10) NOT NULL,
+  route VARCHAR(255) NOT NULL,
+  entity_type VARCHAR(40) NOT NULL,
+  entity_id VARCHAR(80) NULL,
+  outcome ENUM('SUCCESS', 'FAILURE') NOT NULL,
+  http_status SMALLINT UNSIGNED NOT NULL,
+  ip_address VARCHAR(45) NULL,
+  user_agent VARCHAR(512) NULL,
+  details JSON NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  KEY idx_audit_logs_created (created_at, id),
+  KEY idx_audit_logs_actor (actor_user_id, created_at),
+  KEY idx_audit_logs_action (action, created_at),
+  KEY idx_audit_logs_outcome (outcome, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

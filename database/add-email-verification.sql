@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS pending_registrations (
   name VARCHAR(120) NOT NULL,
   company_name VARCHAR(160) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
-  code_hash CHAR(64) NOT NULL,
+  token_hash CHAR(64) NOT NULL,
   attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
   expires_at TIMESTAMP NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

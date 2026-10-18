@@ -39,12 +39,36 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
   CONSTRAINT fk_password_reset_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  actor_user_id BIGINT UNSIGNED NULL,
+  actor_name VARCHAR(120) NULL,
+  actor_email VARCHAR(190) NULL,
+  actor_role VARCHAR(30) NULL,
+  action VARCHAR(255) NOT NULL,
+  method VARCHAR(10) NOT NULL,
+  route VARCHAR(255) NOT NULL,
+  entity_type VARCHAR(40) NOT NULL,
+  entity_id VARCHAR(80) NULL,
+  outcome ENUM('SUCCESS', 'FAILURE') NOT NULL,
+  http_status SMALLINT UNSIGNED NOT NULL,
+  ip_address VARCHAR(45) NULL,
+  user_agent VARCHAR(512) NULL,
+  details JSON NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  KEY idx_audit_logs_created (created_at, id),
+  KEY idx_audit_logs_actor (actor_user_id, created_at),
+  KEY idx_audit_logs_action (action, created_at),
+  KEY idx_audit_logs_outcome (outcome, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE IF NOT EXISTS pending_registrations (
   email VARCHAR(190) NOT NULL,
   name VARCHAR(120) NOT NULL,
   company_name VARCHAR(160) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
-  code_hash CHAR(64) NOT NULL,
+  token_hash CHAR(64) NOT NULL,
   attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
   expires_at TIMESTAMP NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -93,6 +117,7 @@ CREATE TABLE IF NOT EXISTS menus (
   description TEXT NULL,
   logo_url VARCHAR(2048) NULL,
   cover_url VARCHAR(2048) NULL,
+  video_url VARCHAR(2048) NULL,
   phone VARCHAR(40) NULL,
   address VARCHAR(300) NULL,
   is_published BOOLEAN NOT NULL DEFAULT FALSE,

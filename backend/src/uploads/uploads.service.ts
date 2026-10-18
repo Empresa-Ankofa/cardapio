@@ -13,6 +13,12 @@ export function imageExtension(buffer: Buffer) {
   throw new BadRequestException('O ficheiro não parece ser uma imagem PNG, JPEG ou WebP válida.');
 }
 
+export function videoExtension(buffer: Buffer) {
+  if (buffer.length >= 12 && buffer.toString('ascii', 4, 8) === 'ftyp') return 'mp4';
+  if (buffer.length >= 4 && buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return 'webm';
+  throw new BadRequestException('O ficheiro não parece ser um vídeo MP4 ou WebM válido.');
+}
+
 export function isStoredMenuImageUrl(url: string, publicBase: string, companyId: number, menuId: number) {
   try {
     const parsed = new URL(url);
@@ -20,6 +26,16 @@ export function isStoredMenuImageUrl(url: string, publicBase: string, companyId:
     const prefix = `/uploads/companies/${companyId}/menus/${menuId}/`;
     if (!parsed.pathname.startsWith(prefix)) return false;
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|webp)$/i.test(parsed.pathname.slice(prefix.length));
+  } catch { return false; }
+}
+
+export function isStoredMenuVideoUrl(url: string, publicBase: string, companyId: number, menuId: number) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.origin !== new URL(publicBase).origin) return false;
+    const prefix = `/uploads/companies/${companyId}/menus/${menuId}/`;
+    if (!parsed.pathname.startsWith(prefix)) return false;
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|webm)$/i.test(parsed.pathname.slice(prefix.length));
   } catch { return false; }
 }
 
@@ -34,19 +50,27 @@ export class UploadsService {
   }
 
   saveMenuImage(companyId: number, menuId: number, file: Express.Multer.File) {
-    return this.save(file, ['companies', String(companyId), 'menus', String(menuId)]);
+    return this.save(file, ['companies', String(companyId), 'menus', String(menuId)], 'image');
+  }
+
+  saveMenuVideo(companyId: number, menuId: number, file: Express.Multer.File) {
+    return this.save(file, ['companies', String(companyId), 'menus', String(menuId)], 'video');
   }
 
   saveCompanyLogo(companyId: number, file: Express.Multer.File) {
-    return this.save(file, ['companies', String(companyId), 'brand']);
+    return this.save(file, ['companies', String(companyId), 'brand'], 'image');
   }
 
   saveProfileImage(userId: number, file: Express.Multer.File) {
-    return this.save(file, ['users', String(userId), 'profile']);
+    return this.save(file, ['users', String(userId), 'profile'], 'image');
   }
 
   isMenuImageUrl(url: string, companyId: number, menuId: number) {
     return isStoredMenuImageUrl(url, this.publicBase, companyId, menuId);
+  }
+
+  isMenuVideoUrl(url: string, companyId: number, menuId: number) {
+    return isStoredMenuVideoUrl(url, this.publicBase, companyId, menuId);
   }
 
   async removeMenuDirectory(companyId: number, menuId: number) {
@@ -65,10 +89,11 @@ export class UploadsService {
     return this.removeOwnedFile(url, ['users', String(userId), 'profile']);
   }
 
-  private async save(file: Express.Multer.File, folders: string[]) {
-    if (!file?.buffer?.length) throw new BadRequestException('Seleciona uma imagem para carregar.');
-    if (file.size > 5 * 1024 * 1024) throw new BadRequestException('A imagem não pode exceder 5 MB.');
-    const extension = imageExtension(file.buffer);
+  private async save(file: Express.Multer.File, folders: string[], kind: 'image' | 'video') {
+    if (!file?.buffer?.length) throw new BadRequestException(`Seleciona ${kind === 'video' ? 'um vídeo' : 'uma imagem'} para carregar.`);
+    const maxSize = kind === 'video' ? 12 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (file.size > maxSize) throw new BadRequestException(kind === 'video' ? 'O vídeo não pode exceder 12 MB.' : 'A imagem não pode exceder 5 MB.');
+    const extension = kind === 'video' ? videoExtension(file.buffer) : imageExtension(file.buffer);
     const filename = `${randomUUID()}.${extension}`;
     const directory = resolve(this.root, ...folders);
     const destination = resolve(directory, filename);

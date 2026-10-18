@@ -14,6 +14,18 @@ export const feedback = {
     return toast.fire({ icon: 'success', title, text })
   },
 
+  async undo(title: string, text: string, actionText = 'Desfazer') {
+    const result = await toast.fire({
+      icon: 'success',
+      title,
+      text,
+      showConfirmButton: true,
+      confirmButtonText: actionText,
+      timer: 6000,
+    })
+    return result.isConfirmed
+  },
+
   error(title: string, text?: string) {
     return toast.fire({ icon: 'error', title, text, timer: 5200 })
   },

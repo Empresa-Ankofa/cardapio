@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowUpRight, Copy, Download, Edit3, ExternalLink, Plus, QrCode, Trash2, Utensils, X } from '@lucide/vue'
+import { ArrowUpRight, Copy, Download, Edit3, ExternalLink, Plus, Printer, QrCode, Trash2, Utensils, X } from '@lucide/vue'
 import QRCode from 'qrcode'
 import { api, ApiFailure, send, uploadFile } from '../services/api'
 import { feedback } from '../services/feedback'
@@ -22,20 +22,30 @@ const editingId = ref<number | null>(null)
 const qrMenu = ref<Menu | null>(null)
 const qrData = ref('')
 const qrSvgData = ref('')
+const publishingMenuId = ref<number | null>(null)
 const slugEdited = ref(false)
-const form = ref({ name: '', slug: '', description: '', logo_url: '', cover_url: '', phone: '', address: '' })
+const form = ref({ name: '', slug: '', description: '', logo_url: '', cover_url: '', video_url: '', phone: '', address: '' })
 const logoFile = ref<File | null>(null)
 const coverFile = ref<File | null>(null)
+const videoFile = ref<File | null>(null)
 const limitReached = computed(() => subscription.value?.max_menus != null && menus.value.length >= Number(subscription.value.max_menus))
+const menuStatus = computed(() => route.query.status === 'published' || route.query.status === 'draft' ? route.query.status : 'all')
+const visibleMenus = computed(() => menus.value.filter(menu => menuStatus.value === 'all' || (menuStatus.value === 'published' ? menu.is_published : !menu.is_published)))
 const publicUrl = computed(() => qrMenu.value ? `${import.meta.env.VITE_PUBLIC_APP_URL ?? window.location.origin}/m/${qrMenu.value.slug}` : '')
 function slugify(value: string) { return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') }
-function newMenu() { editingId.value = null; slugEdited.value = false; logoFile.value = null; coverFile.value = null; form.value = { name: '', slug: '', description: '', logo_url: '', cover_url: '', phone: '', address: '' }; showForm.value = true; error.value = '' }
-function editMenu(menu: Menu) { editingId.value = menu.id; slugEdited.value = true; logoFile.value = null; coverFile.value = null; form.value = { name: menu.name, slug: menu.slug, description: menu.description ?? '', logo_url: menu.logo_url ?? '', cover_url: menu.cover_url ?? '', phone: menu.phone ?? '', address: menu.address ?? '' }; showForm.value = true; error.value = '' }
+function newMenu() { editingId.value = null; slugEdited.value = false; logoFile.value = null; coverFile.value = null; videoFile.value = null; form.value = { name: '', slug: '', description: '', logo_url: '', cover_url: '', video_url: '', phone: '', address: '' }; showForm.value = true; error.value = '' }
+function editMenu(menu: Menu) { editingId.value = menu.id; slugEdited.value = true; logoFile.value = null; coverFile.value = null; videoFile.value = null; form.value = { name: menu.name, slug: menu.slug, description: menu.description ?? '', logo_url: menu.logo_url ?? '', cover_url: menu.cover_url ?? '', video_url: menu.video_url ?? '', phone: menu.phone ?? '', address: menu.address ?? '' }; showForm.value = true; error.value = '' }
 async function load() { loading.value = true; try { [menus.value, subscription.value] = await Promise.all([api<Menu[]>('/menus'), api<Subscription>('/subscription')]) } catch (e) { error.value = (e as Error).message } finally { loading.value = false } }
+function setMenuStatus(status: 'all' | 'published' | 'draft') {
+  const query = { ...route.query }
+  if (status === 'all') delete query.status
+  else query.status = status
+  void router.replace({ query })
+}
 async function save() {
   saving.value = true; error.value = ''
   try {
-    const menuData = { ...form.value, slug: slugify(form.value.slug || form.value.name), logo_url: form.value.logo_url || null, cover_url: form.value.cover_url || null }
+    const menuData = { ...form.value, slug: slugify(form.value.slug || form.value.name), logo_url: form.value.logo_url || null, cover_url: form.value.cover_url || null, video_url: form.value.video_url || null }
     let createdId: number | null = null
     if (editingId.value) await send(`/menus/${editingId.value}`, 'PATCH', menuData)
     else {
@@ -51,8 +61,12 @@ async function save() {
       form.value.cover_url = (await uploadFile<{ url: string }>(`/uploads/menus/${menuId}`, coverFile.value)).url
       coverFile.value = null
     }
-    if (createdId || menuData.logo_url !== form.value.logo_url || menuData.cover_url !== form.value.cover_url) {
-      await send(`/menus/${menuId}`, 'PATCH', { logo_url: form.value.logo_url || null, cover_url: form.value.cover_url || null })
+    if (videoFile.value) {
+      form.value.video_url = (await uploadFile<{ url: string }>(`/uploads/menus/${menuId}/video`, videoFile.value)).url
+      videoFile.value = null
+    }
+    if (createdId || menuData.logo_url !== form.value.logo_url || menuData.cover_url !== form.value.cover_url || menuData.video_url !== (form.value.video_url || null)) {
+      await send(`/menus/${menuId}`, 'PATCH', { logo_url: form.value.logo_url || null, cover_url: form.value.cover_url || null, video_url: form.value.video_url || null })
     }
     showForm.value = false
     if (createdId) {
@@ -73,7 +87,47 @@ function selectImage(event: Event, kind: 'logo' | 'cover') {
   else coverFile.value = file
   input.value = ''
 }
-async function togglePublish(menu: Menu) { try { await send(`/menus/${menu.id}/publish`, 'PATCH', { is_published: !menu.is_published }); void feedback.success(menu.is_published ? 'Menu despublicado' : 'Menu publicado', menu.is_published ? 'Só tu podes ver as alterações.' : 'Já podes gerar o QR Code e partilhá-lo.'); await load() } catch (e) { error.value = (e as Error).message } }
+async function selectVideo(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  videoFile.value = null
+  error.value = ''
+  if (!['video/mp4', 'video/webm'].includes(file.type) || file.size > 12 * 1024 * 1024) {
+    error.value = 'Seleciona um vídeo MP4 ou WebM com até 12 MB.'
+    input.value = ''
+    return
+  }
+  const url = URL.createObjectURL(file)
+  const duration = await new Promise<number>((resolve) => {
+    const preview = document.createElement('video')
+    const finish = (value: number) => { URL.revokeObjectURL(url); resolve(value) }
+    preview.onloadedmetadata = () => finish(preview.duration)
+    preview.onerror = () => finish(Number.NaN)
+    preview.src = url
+  })
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 15) {
+    error.value = 'O vídeo deve ter até 15 segundos e estar num formato válido.'
+    input.value = ''
+    return
+  }
+  videoFile.value = file
+}
+async function togglePublish(menu: Menu) {
+  if (publishingMenuId.value !== null) return
+  publishingMenuId.value = menu.id
+  try {
+    const published = !menu.is_published
+    await send(`/menus/${menu.id}/publish`, 'PATCH', { is_published: published })
+    await load()
+    const undone = await feedback.undo(published ? 'Menu publicado' : 'Menu despublicado', 'Podes desfazer esta alteração nos próximos segundos.')
+    if (!undone) return
+    await send(`/menus/${menu.id}/publish`, 'PATCH', { is_published: menu.is_published })
+    await load()
+    void feedback.success('Alteração desfeita')
+  } catch (e) { error.value = (e as Error).message }
+  finally { publishingMenuId.value = null }
+}
 async function removeMenu(menu: Menu) { if (!await confirmDialog.value?.open('Eliminar este menu?', `“${menu.name}” e todos os seus produtos serão eliminados.`, 'Eliminar menu')) return; try { await send(`/menus/${menu.id}`, 'DELETE'); void feedback.success('Menu eliminado'); await load() } catch (e) { error.value = (e as Error).message } }
 async function openQr(menu: Menu) {
   qrMenu.value = menu
@@ -119,21 +173,24 @@ watch(() => form.value.name, value => { if (!editingId.value && !slugEdited.valu
     <ConfirmDialog ref="confirmDialog" />
     <div class="page-title-row"><div><span class="kicker">A SUA COZINHA DIGITAL</span><h1>Os meus menus</h1><p class="muted">Cada menu tem o seu próprio endereço e QR Code.</p></div><button class="button primary" @click="newMenu" :disabled="limitReached"><Plus :size="17" /> Criar menu</button></div>
     <div v-if="limitReached" class="limit-banner"><span class="limit-icon"><Utensils :size="18" /></span><div><b>Atingiste o limite de menus do teu plano.</b><p>Solicita um upgrade para continuar.</p></div><RouterLink to="/app/plans" class="button small dark">Solicitar plano pago <ArrowUpRight :size="15" /></RouterLink></div>
+    <div v-if="menus.length" class="menu-filter-tabs" role="group" aria-label="Filtrar menus"><button :class="{ selected: menuStatus === 'all' }" :aria-pressed="menuStatus === 'all'" @click="setMenuStatus('all')">Todos <span>{{ menus.length }}</span></button><button :class="{ selected: menuStatus === 'published' }" :aria-pressed="menuStatus === 'published'" @click="setMenuStatus('published')">Publicados <span>{{ menus.filter(menu => menu.is_published).length }}</span></button><button :class="{ selected: menuStatus === 'draft' }" :aria-pressed="menuStatus === 'draft'" @click="setMenuStatus('draft')">Rascunhos <span>{{ menus.filter(menu => !menu.is_published).length }}</span></button></div>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <div v-if="showForm" class="editor-panel"><div class="panel-heading"><div><span class="kicker">{{ editingId ? 'ATUALIZAR' : 'NOVO CARDÁPIO' }}</span><h2>{{ editingId ? 'Editar menu' : 'Dá nome à tua mesa.' }}</h2></div><button class="icon-button" aria-label="Fechar" @click="showForm = false"><X :size="18" /></button></div>
       <form class="menu-form" @submit.prevent="save">
         <label>Nome do menu<input v-model.trim="form.name" required maxlength="160" placeholder="Menu Principal" /></label>
-        <label>Endereço público<div class="slug-input"><span>/m/</span><input v-model.trim="form.slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="160" placeholder="menu-principal" @input="slugEdited = true" /></div></label>
+        <label>Endereço público<div class="slug-input"><span>/m/</span><input v-model.trim="form.slug" required maxlength="160" placeholder="menu-principal" @input="slugEdited = true" @blur="form.slug = slugify(form.slug)" /></div><small>O endereço será ajustado para minúsculas, sem acentos ou caracteres especiais.</small></label>
         <label class="wide">Descrição<textarea v-model.trim="form.description" rows="2" maxlength="1500" placeholder="Conta um pouco sobre a tua cozinha…" /></label>
         <label>Logótipo do cardápio<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="saving" @change="selectImage($event, 'logo')" /><small>{{ logoFile?.name || (form.logo_url ? 'Imagem atual mantida se não escolheres outra.' : 'PNG, JPEG ou WebP · até 5 MB') }}</small></label>
         <label>Imagem de capa<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="saving" @change="selectImage($event, 'cover')" /><small>{{ coverFile?.name || (form.cover_url ? 'Imagem atual mantida se não escolheres outra.' : 'PNG, JPEG ou WebP · até 5 MB') }}</small></label>
+        <label>Vídeo de apresentação<input type="file" accept="video/mp4,video/webm" :disabled="saving" @change="selectVideo" /><small>{{ videoFile?.name || (form.video_url ? 'Vídeo atual mantido se não escolheres outro.' : 'Opcional · MP4 ou WebM · até 15 segundos e 12 MB') }}</small></label>
         <label>Telefone<input v-model.trim="form.phone" maxlength="40" placeholder="+244 …" /></label>
         <label>Morada<input v-model.trim="form.address" maxlength="300" placeholder="Rua, cidade" /></label>
         <div class="form-actions wide"><button class="button primary" :disabled="saving">{{ saving ? 'A guardar menu e imagens…' : editingId ? 'Guardar alterações' : 'Criar menu' }}</button><button type="button" class="button quiet" @click="showForm = false">Cancelar</button></div>
       </form>
     </div>
     <div v-if="loading" class="loading-state">A carregar menus…</div><div v-else-if="!menus.length" class="empty-state"><span class="empty-mark"><Utensils :size="22" /></span><h3>O primeiro menu está à tua espera.</h3><p>Começa com o menu principal e adiciona produtos quando estiveres pronto.</p><button class="button primary" @click="newMenu"><Plus :size="16" /> Criar primeiro menu</button></div>
-    <div v-else class="menu-grid"><article v-for="menu in menus" :key="menu.id" class="menu-card"><div class="menu-cover" :style="menu.cover_url ? { backgroundImage: `linear-gradient(0deg, rgba(20,39,27,.35), transparent), url('${menu.cover_url}')` } : undefined"><span class="status-pill" :class="menu.is_published ? 'published' : 'draft'">{{ menu.is_published ? 'Publicado' : 'Rascunho' }}</span><button class="icon-button cover-edit" title="Editar menu" @click="editMenu(menu)"><Edit3 :size="16" /></button></div><div class="menu-card-body"><div class="menu-card-title"><div><h2>{{ menu.name }}</h2><p>{{ menu.product_count ?? 0 }} produtos · <span>/m/{{ menu.slug }}</span></p></div></div><div class="menu-actions"><RouterLink class="button small outline" :to="`/app/menus/${menu.id}/items`"><Utensils :size="15" /> Produtos</RouterLink><button class="button small outline" @click="openQr(menu)"><QrCode :size="15" /> QR Code</button><button class="icon-button danger-hover" title="Eliminar menu" @click="removeMenu(menu)"><Trash2 :size="16" /></button></div><div class="publish-row"><button class="text-link" @click="togglePublish(menu)">{{ menu.is_published ? 'Despublicar' : 'Publicar menu' }}</button><a v-if="menu.is_published" :href="`/m/${menu.slug}`" target="_blank" rel="noreferrer" class="text-link">Abrir menu <ExternalLink :size="14" /></a><span v-else class="muted tiny">Só tu podes ver</span></div></div></article></div>
+    <div v-else-if="!visibleMenus.length" class="empty-state compact-empty"><span class="empty-mark"><Utensils :size="22" /></span><h3>Não há menus {{ menuStatus === 'published' ? 'publicados' : 'em rascunho' }}.</h3><p>Experimenta outro filtro para ver os teus menus.</p><button class="button outline" @click="setMenuStatus('all')">Ver todos os menus</button></div>
+    <div v-else class="menu-grid"><article v-for="menu in visibleMenus" :key="menu.id" class="menu-card"><div class="menu-cover" :style="menu.cover_url ? { backgroundImage: `linear-gradient(0deg, rgba(20,39,27,.35), transparent), url('${menu.cover_url}')` } : undefined"><span class="status-pill" :class="menu.is_published ? 'published' : 'draft'">{{ menu.is_published ? 'Publicado' : 'Rascunho' }}</span><button class="icon-button cover-edit" title="Editar menu" @click="editMenu(menu)"><Edit3 :size="16" /></button></div><div class="menu-card-body"><div class="menu-card-title"><div><h2>{{ menu.name }}</h2><p>{{ menu.product_count ?? 0 }} produtos · <span>/m/{{ menu.slug }}</span></p></div></div><div class="menu-actions"><RouterLink class="button small outline" :to="`/app/menus/${menu.id}/items`"><Utensils :size="15" /> Produtos</RouterLink><button class="button small outline" @click="openQr(menu)"><QrCode :size="15" /> QR Code</button><button class="icon-button danger-hover" title="Eliminar menu" @click="removeMenu(menu)"><Trash2 :size="16" /></button></div><div class="publish-row"><button class="text-link" @click="togglePublish(menu)">{{ menu.is_published ? 'Despublicar' : 'Publicar menu' }}</button><a v-if="menu.is_published" :href="`/m/${menu.slug}`" target="_blank" rel="noreferrer" class="text-link">Abrir menu <ExternalLink :size="14" /></a><span v-else class="muted tiny">Só tu podes ver</span></div></div></article></div>
     <Teleport to="body"><div v-if="qrMenu" class="modal-backdrop"><section class="qr-dialog" role="dialog" aria-modal="true" aria-label="Cartão de mesa com QR Code">
       <div class="printable-qr-card">
         <header class="print-brand"><img v-if="session.user?.company_logo_url" :src="session.user.company_logo_url" :alt="''" /><span v-else class="print-brand-mark">C</span><div><small>UMA EXPERIÊNCIA DE</small><strong>{{ session.user?.company_name || session.user?.name || 'Cardápio' }}</strong></div></header>
@@ -148,7 +205,7 @@ watch(() => form.value.name, value => { if (!editingId.value && !slugEdited.valu
         <div class="print-card-footer">PREPARADO COM CUIDADO · {{ session.user?.company_name || 'CARDÁPIO' }}</div>
       </div>
       <p v-if="!qrMenu.is_published" class="form-error qr-screen-only">Publica este menu antes de partilhar o código.</p>
-      <div class="qr-actions qr-screen-only"><button class="button outline" @click="copyUrl"><Copy :size="16" /> Copiar link</button><button class="button outline" :disabled="!qrMenu.is_published" @click="downloadQrSvg"><Download :size="16" /> Descarregar SVG</button><button class="button primary" :disabled="!qrMenu.is_published" @click="downloadQr"><Download :size="16" /> Descarregar PNG</button><button class="button quiet print-button" :disabled="!qrMenu.is_published" @click="printQr">Imprimir</button><button type="button" class="button quiet" @click="qrMenu = null"><X :size="16" /> Fechar</button></div>
+      <div class="qr-actions qr-screen-only"><button class="button outline" aria-label="Copiar link" title="Copiar link" @click="copyUrl"><Copy :size="16" /><span class="qr-action-label">Copiar link</span></button><button class="button outline" aria-label="Descarregar SVG" title="Descarregar SVG" :disabled="!qrMenu.is_published" @click="downloadQrSvg"><Download :size="16" /><span class="qr-action-label">Descarregar SVG</span></button><button class="button primary" aria-label="Descarregar PNG" title="Descarregar PNG" :disabled="!qrMenu.is_published" @click="downloadQr"><Download :size="16" /><span class="qr-action-label">Descarregar PNG</span></button><button class="button quiet print-button" aria-label="Imprimir QR Code" title="Imprimir QR Code" :disabled="!qrMenu.is_published" @click="printQr"><Printer :size="16" /><span class="qr-action-label">Imprimir</span></button><button type="button" class="button quiet" aria-label="Fechar" title="Fechar" @click="qrMenu = null"><X :size="16" /><span class="qr-action-label">Fechar</span></button></div>
     </section></div></Teleport>
   </section>
 </template>

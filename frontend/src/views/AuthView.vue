@@ -12,12 +12,14 @@ const route = useRoute()
 const registering = ref(false)
 const registrationPending = ref(false)
 const reveal = ref(false)
+const revealConfirm = ref(false)
 const busy = ref(false)
 const error = ref('')
-const verificationCode = ref('')
+const notice = ref('')
 const form = ref({ name: '', company_name: '', email: '', password: '', confirm: '' })
 async function submit() {
   error.value = ''
+  notice.value = ''
   if (registering.value && !registrationPending.value && form.value.password !== form.value.confirm) { error.value = 'As senhas não coincidem.'; void feedback.error('Confirma a palavra-passe', error.value); return }
   busy.value = true
   try {
@@ -33,11 +35,20 @@ async function submit() {
       return
     }
 
-    const result = registering.value
-      ? await send<{ user: User; accessToken: string }>('/auth/register/verify', 'POST', { email: form.value.email, code: verificationCode.value })
-      : await send<{ user: User; accessToken: string }>('/auth/login', 'POST', { email: form.value.email, password: form.value.password })
+    if (registering.value && registrationPending.value) {
+      const response = await send<{ message: string }>('/auth/register/resend', 'POST', { email: form.value.email })
+      notice.value = response.message
+      return
+    }
+
+    const result = await send<{ user?: User; accessToken?: string; verificationRequired?: boolean; message?: string }>('/auth/login', 'POST', { email: form.value.email, password: form.value.password })
+    if (result.verificationRequired) {
+      notice.value = result.message ?? 'O teu email ainda não foi confirmado. Enviámos um novo link de confirmação.'
+      return
+    }
+    if (!result.user || !result.accessToken) throw new Error('Resposta de autenticação inválida.')
     beginSession(result.accessToken, result.user)
-    void feedback.success(registering.value ? 'Email confirmado' : 'Sessão iniciada', registering.value ? 'A tua conta e o plano Free já estão ativos.' : `Bem-vindo de volta, ${result.user.name.split(' ')[0]}.`)
+    void feedback.success('Sessão iniciada', `Bem-vindo de volta, ${result.user.name.split(' ')[0]}.`)
     const destination = typeof route.query.next === 'string' ? route.query.next : result.user.role === 'ADMIN' ? '/admin' : '/app'
     await router.push(destination)
   } catch (err) { error.value = err instanceof ApiFailure ? err.message : 'Não foi possível contactar o servidor.' }
@@ -65,7 +76,7 @@ async function submit() {
             'CONFIRMAÇÃO DE EMAIL' : 'COMEÇA POR AQUI' : 'BEM-VINDO DE VOLTA' }}</span>
         <h2>{{ registering ? registrationPending ? 'Confirma o teu email' : 'Cria a tua conta' : 'Entra na tua conta' }}
         </h2>
-        <p class="muted">{{ registering ? registrationPending ? `Enviámos um código de 6 dígitos para ${form.email}.` :
+        <p class="muted">{{ registering ? registrationPending ? `Enviámos um link de confirmação para ${form.email}.` :
           'O teu primeiro menu começa com um nome.' : 'Continua a cuidar da tua mesa digital.' }}</p>
         <form @submit.prevent="submit" class="stack-form">
           <template v-if="registering && !registrationPending"><label>O teu nome<input v-model.trim="form.name"
@@ -76,9 +87,7 @@ async function submit() {
           <label v-if="!registrationPending">Email<input v-model.trim="form.email" type="email" autocomplete="email"
               required placeholder="nome@restaurante.ao" /></label>
           <label v-else>Email<input :value="form.email" type="email" readonly /></label>
-          <label v-if="registrationPending">Código de confirmação<input v-model.trim="verificationCode" type="text"
-              inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required
-              placeholder="123456" /></label>
+            <p v-if="notice" class="form-success" role="status">{{ notice }}</p>
           <label v-if="!registrationPending">Palavra-passe<span class="password-wrap"><input v-model="form.password"
                 :type="reveal ? 'text' : 'password'" :autocomplete="registering ? 'new-password' : 'current-password'"
                 required :minlength="registering ? 10 : 1" maxlength="100" placeholder="••••••••••" /><button
@@ -87,30 +96,34 @@ async function submit() {
                 <EyeOff v-if="reveal" :size="17" />
                 <Eye v-else :size="17" />
               </button></span></label>
-          <label v-if="registering && !registrationPending">Confirmar palavra-passe<input v-model="form.confirm"
-              type="password" autocomplete="new-password" minlength="10" required
-              placeholder="Repete a palavra-passe" /></label>
+          <label v-if="registering && !registrationPending">Confirmar palavra-passe<span class="password-wrap"><input
+                v-model="form.confirm" :type="revealConfirm ? 'text' : 'password'" autocomplete="new-password"
+                minlength="10" required placeholder="Repete a palavra-passe" /><button type="button" class="reveal"
+                :aria-label="revealConfirm ? 'Ocultar confirmação da palavra-passe' : 'Mostrar confirmação da palavra-passe'"
+                @click="revealConfirm = !revealConfirm">
+                <EyeOff v-if="revealConfirm" :size="17" />
+                <Eye v-else :size="17" />
+              </button></span></label>
           <p v-if="error" class="form-error" role="alert">{{ error }}</p>
           <button class="button primary full" type="submit" :disabled="busy">{{ busy ? 'A processar…' :
             registrationPending ?
-              'Confirmar email e criar conta' : registering ? 'Enviar código' : 'Entrar' }}
+              'Reenviar link de confirmação' : registering ? 'Enviar link de confirmação' : 'Entrar' }}
             <ArrowRight v-if="!busy" :size="17" />
           </button>
           <button v-if="registering && registrationPending" type="button" class="button quiet full" :disabled="busy"
-            @click="registrationPending = false; verificationCode = ''; error = ''">Voltar aos dados</button>
+            @click="registrationPending = false; error = ''; notice = ''">Voltar aos dados</button>
         </form>
         <div class="auth-links">
           <br><br>
           <RouterLink v-if="!registering" to="/forgot-password">Esqueci-me da palavra-passe</RouterLink>
           <p class="auth-switch">{{ registering ? 'Já tens conta?' : 'Ainda não tens conta?' }} <button
-              @click="registering = !registering; registrationPending = false; verificationCode = ''; error = ''">{{
+              @click="registering = !registering; registrationPending = false; error = ''; notice = ''">{{
                 registering
                   ? 'Entrar' : 'Criar conta' }}</button></p>
         </div><small v-if="registering && !registrationPending" class="auth-note">A conta só é criada depois de
-          confirmares o
-          código. Recebes o plano Free.</small>
+          confirmares o email. Recebes o plano Free.</small>
       </div>
-      <div class="auth-copyright">© 2026 Cardápio <span>Uma mesa, muitas histórias.</span></div>
+      <div class="auth-copyright"><span>© 2026 <a href="https://ankofa.com" target="_blank" rel="noopener noreferrer">Ankofa</a></span><span>Uma mesa, muitas histórias.</span></div>
     </section>
   </main>
 </template>

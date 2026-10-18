@@ -15,6 +15,14 @@ const imageUpload = FileInterceptor('file', {
     callback(accepted ? null : new BadRequestException('Usa uma imagem PNG, JPEG ou WebP.'), accepted);
   },
 });
+const videoUpload = FileInterceptor('file', {
+  storage: memoryStorage(),
+  limits: { fileSize: 12 * 1024 * 1024, files: 1 },
+  fileFilter: (_request, file, callback) => {
+    const accepted = ['video/mp4', 'video/webm'].includes(file.mimetype);
+    callback(accepted ? null : new BadRequestException('Usa um vídeo MP4 ou WebM.'), accepted);
+  },
+});
 
 @Controller('uploads')
 @UseGuards(AuthGuard)
@@ -27,6 +35,14 @@ export class UploadsController {
     const [menu] = await this.db.rows('SELECT id FROM menus WHERE id = ? AND user_id = ?', [menuId, req.user.id]);
     if (!menu) throw new BadRequestException('Este menu não pertence à tua conta.');
     return { data: { url: await this.uploads.saveMenuImage(req.user.id, menuId, file) } };
+  }
+
+  @Post('menus/:menuId/video')
+  @UseInterceptors(videoUpload)
+  async menuVideo(@Param('menuId', ParseIntPipe) menuId: number, @UploadedFile() file: Express.Multer.File, @Req() req: UserRequest) {
+    const [menu] = await this.db.rows('SELECT id FROM menus WHERE id = ? AND user_id = ?', [menuId, req.user.id]);
+    if (!menu) throw new BadRequestException('Este menu não pertence à tua conta.');
+    return { data: { url: await this.uploads.saveMenuVideo(req.user.id, menuId, file) } };
   }
 
   @Post('company-logo')

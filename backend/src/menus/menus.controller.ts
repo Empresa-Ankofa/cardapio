@@ -1,5 +1,5 @@
 import { Body, ConflictException, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseIntPipe, Patch, Post, UseGuards, Req, BadRequestException } from '@nestjs/common';
-import { IsBoolean, IsInt, IsNumber, IsOptional, IsString, IsUrl, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsInt, IsNumber, IsOptional, IsString, IsUrl, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Request } from 'express';
 import { AuthGuard } from '../common/auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -13,6 +13,7 @@ class MenuDto {
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsUrl({ require_protocol: true }) @MaxLength(2048) logo_url?: string;
   @IsOptional() @IsUrl({ require_protocol: true }) @MaxLength(2048) cover_url?: string;
+  @IsOptional() @IsUrl({ require_protocol: true }) @MaxLength(2048) video_url?: string;
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsString() address?: string;
 }
@@ -32,10 +33,11 @@ class ItemDto {
 }
 class MenuUpdateDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(160) name?: string;
-  @IsOptional() @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) @MaxLength(160) slug?: string;
+  @IsOptional() @IsString() @MaxLength(160) slug?: string;
   @IsOptional() @IsString() @MaxLength(1500) description?: string;
   @IsOptional() @IsUrl({ require_protocol: true }) @MaxLength(2048) logo_url?: string;
   @IsOptional() @IsUrl({ require_protocol: true }) @MaxLength(2048) cover_url?: string;
+  @IsOptional() @IsUrl({ require_protocol: true }) @MaxLength(2048) video_url?: string;
   @IsOptional() @IsString() @MaxLength(40) phone?: string;
   @IsOptional() @IsString() @MaxLength(300) address?: string;
 }
@@ -71,8 +73,9 @@ export class MenusController {
 
   @Post('menus')
   async create(@Body() input: MenuDto, @Req() req: UserRequest) {
-    this.validateSlug(input.slug);
-    if (input.logo_url || input.cover_url) throw new BadRequestException('Carrega o logótipo e a capa pelo seletor de ficheiros.');
+    const slug = this.normalizeSlug(input.slug);
+    this.validateSlug(slug);
+    if (input.logo_url || input.cover_url || input.video_url) throw new BadRequestException('Carrega as imagens e o vídeo pelo seletor de ficheiros.');
     try {
       const id = await this.db.transaction(async (connection) => {
         await connection.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [req.user.id]);
@@ -87,7 +90,7 @@ export class MenusController {
         const [result] = await connection.execute<any>(
           `INSERT INTO menus (user_id, name, slug, description, logo_url, cover_url, phone, address)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [req.user.id, input.name, input.slug, input.description ?? null, input.logo_url ?? null,
+          [req.user.id, input.name, slug, input.description ?? null, input.logo_url ?? null,
             input.cover_url ?? null, input.phone ?? null, input.address ?? null],
         );
         return result.insertId as number;
@@ -111,15 +114,20 @@ export class MenusController {
     const current = await this.ownedMenu(id, req.user.id);
     this.validateMenuImage(input.logo_url, req.user.id, id, current.logo_url);
     this.validateMenuImage(input.cover_url, req.user.id, id, current.cover_url);
-    const allowed = ['name', 'slug', 'description', 'logo_url', 'cover_url', 'phone', 'address'];
+    this.validateMenuVideo(input.video_url, req.user.id, id, current.video_url);
+    if (input.slug !== undefined) {
+      input.slug = this.normalizeSlug(input.slug);
+      this.validateSlug(input.slug);
+    }
+    const allowed = ['name', 'slug', 'description', 'logo_url', 'cover_url', 'video_url', 'phone', 'address'];
     const fields = Object.entries(input).filter(([key, value]) => allowed.includes(key) && value !== undefined);
     if (!fields.length) throw new BadRequestException('Indica pelo menos um campo para atualizar.');
-    if (input.slug !== undefined) this.validateSlug(input.slug);
     try {
       const sets = fields.map(([key]) => `\`${key}\` = ?`).join(', ');
       await this.db.execute(`UPDATE menus SET ${sets} WHERE id = ? AND user_id = ?`, [...fields.map(([, value]) => value), id, req.user.id]);
       if (input.logo_url !== undefined && input.logo_url !== current.logo_url) await this.uploads.removeMenuFile(req.user.id, id, current.logo_url);
       if (input.cover_url !== undefined && input.cover_url !== current.cover_url) await this.uploads.removeMenuFile(req.user.id, id, current.cover_url);
+      if (input.video_url !== undefined && input.video_url !== current.video_url) await this.uploads.removeMenuFile(req.user.id, id, current.video_url);
       return { data: { id } };
     } catch (error: any) {
       if (error?.code === 'ER_DUP_ENTRY') throw new ConflictException('Este endereço público já está em uso.');
@@ -230,13 +238,24 @@ export class MenusController {
   }
 
   private validateSlug(slug: string) {
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) throw new BadRequestException('O slug deve conter apenas letras minúsculas, números e hífens.');
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) throw new BadRequestException('O endereço público precisa de pelo menos uma letra ou número.');
+  }
+
+  private normalizeSlug(value: string) {
+    return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   }
 
   private validateMenuImage(url: string | null | undefined, companyId: number, menuId: number, currentUrl?: string | null) {
     if (!url || url === currentUrl) return;
     if (!this.uploads.isMenuImageUrl(url, companyId, menuId)) {
       throw new BadRequestException('Carrega a imagem pelo seletor de ficheiros deste menu.');
+    }
+  }
+
+  private validateMenuVideo(url: string | null | undefined, companyId: number, menuId: number, currentUrl?: string | null) {
+    if (!url || url === currentUrl) return;
+    if (!this.uploads.isMenuVideoUrl(url, companyId, menuId)) {
+      throw new BadRequestException('Carrega o vídeo pelo seletor de ficheiros deste menu.');
     }
   }
 

@@ -55,6 +55,6 @@ async function submit() {
         <p v-if="error" class="form-error" role="alert">{{ error }}</p>
         <button class="button primary full" :disabled="busy">{{ busy ? 'A processar…' : isReset ? 'Guardar nova palavra-passe' : 'Enviar link de recuperação' }}<ArrowRight v-if="!busy" :size="17" /></button>
       </form><RouterLink class="reset-back-link" to="/login"><ArrowLeft :size="15" /> Voltar ao login</RouterLink>
-    </div><div class="auth-copyright">© 2026 Cardápio <span>Uma mesa, muitas histórias.</span></div></section>
+    </div><div class="auth-copyright"><span>© 2026 <a href="https://ankofa.com" target="_blank" rel="noopener noreferrer">Ankofa</a></span><span>Uma mesa, muitas histórias.</span></div></section>
 +  </main>
 +</template>

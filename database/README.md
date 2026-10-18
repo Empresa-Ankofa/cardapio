@@ -10,12 +10,16 @@ Com o serviço MySQL 8.0+ ativo e um utilizador com permissão de criar base de 
 Get-Content -Raw database/schema.sql | mysql -u root -p
 ```
 
-No MySQL Workbench ou phpMyAdmin, abre e executa o conteúdo integral de `schema.sql`. Confirma que o schema ativo é `menu_saas` e que as dez tabelas foram criadas, incluindo `pending_registrations` e `password_reset_tokens`.
+No MySQL Workbench ou phpMyAdmin, abre e executa o conteúdo integral de `schema.sql`. Confirma que o schema ativo é `menu_saas` e que as tabelas foram criadas, incluindo `pending_registrations`, `password_reset_tokens` e `audit_logs`.
 
-Em instalações existentes, volta a executar `schema.sql`: os comandos `CREATE TABLE IF NOT EXISTS` criam `company_profiles`, `password_reset_tokens` e `pending_registrations` sem apagar tabelas ou registos já existentes.
+Em instalações existentes, volta a executar `schema.sql`: os comandos `CREATE TABLE IF NOT EXISTS` criam as tabelas auxiliares sem apagar tabelas ou registos já existentes.
 
 Para atualizar apenas uma instalação existente para a recuperação de senha, seleciona primeiro a base de dados atual no phpMyAdmin e executa `add-password-reset-tokens.sql`. Esse ficheiro não escolhe nem cria uma base de dados e não apaga dados.
 
-Para ativar a confirmação de email no registo numa instalação existente, seleciona a mesma base no phpMyAdmin e executa também `add-email-verification.sql`. Ele cria apenas `pending_registrations` e não altera contas existentes.
+Para ativar a confirmação de email no registo numa instalação existente, seleciona a mesma base no phpMyAdmin e executa também `add-email-verification.sql`. Ele cria apenas `pending_registrations` e não altera contas existentes. Se já tinhas ativado a confirmação por código, executa `migrate-email-verification-links.sql` para atualizar a coluna do token; inscrições pendentes antigas poderão pedir um link novo ao iniciar sessão.
+
+Para ativar vídeos de apresentação em menus já existentes, executa `add-menu-video.sql` na base de dados selecionada. O vídeo é opcional; aceita MP4/WebM até 12 MB e a interface limita a duração a 15 segundos.
+
+Para ativar o histórico de atividades numa instalação existente, executa `add-audit-logs.sql` na base selecionada antes de atualizar a API. A inserção é feita em background; ações de escrita e autenticação são enfileiradas sem aguardar a gravação no pedido HTTP.
 
 Depois configura `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` e `DB_NAME` em `backend/.env`. A aplicação não executa migrations nem cria tabelas no arranque. O primeiro administrador é criado pela API a partir de `ADMIN_NAME`, `ADMIN_EMAIL` e `ADMIN_PASSWORD`; não existe credencial privilegiada no SQL.

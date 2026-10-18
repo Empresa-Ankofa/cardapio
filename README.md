@@ -50,7 +50,7 @@ Node.js 20.19+ ou 22.12+ (LTS recomendado), npm e MySQL 8.0+. Não utiliza Docke
 
 3. Edita `backend/.env` com os dados locais do MySQL. Define `JWT_SECRET` com pelo menos 32 caracteres e substitui a senha de exemplo do administrador. `PUBLIC_API_URL` pode ser definido para a origem pública da API; por omissão usa `http://localhost:3000`. Copia `PLATFORM_WHATSAPP_NUMBER` e `PLATFORM_CONTACT_EMAIL` de `backend/contact-settings.example` para `backend/.env`; usa o WhatsApp em formato internacional, apenas com dígitos. Para recuperação de senha, configura também as variáveis de `backend/mail-settings.example` no ambiente do backend. Não publiques ficheiros `.env` nem senhas.
 
-4. Configura o SMTP em `backend/.env` a partir de `backend/mail-settings.example` para envio do código de confirmação e recuperação de senha.
+4. Configura o SMTP em `backend/.env` a partir de `backend/mail-settings.example` para envio dos links de confirmação e recuperação de senha. Define `FRONTEND_URL` com a origem pública do frontend para os links abrirem no endereço correto.
 
 5. Instala e inicia a API:
 
@@ -76,7 +76,7 @@ Para envio SMTP pelo cPanel, configura no Node.js Setup `SMTP_HOST`, `SMTP_PORT`
 
 ## Utilização
 
-Em “Criar conta”, indica os teus dados e confirma o código de 6 dígitos enviado por email; só depois a conta OWNER e o plano Free são criados. O código expira em 15 minutos. No login, “Esqueci-me da palavra-passe” envia um link válido por 20 minutos. Em “Perfil e empresa” podes atualizar nome, logótipo e foto. Cria menus, carrega imagens, adiciona produtos e publica.
+Em “Criar conta”, indica os teus dados e abre o link enviado por email; a confirmação cria a conta OWNER e o plano Free e inicia a sessão. O link expira em 24 horas. Se expirar, inicia sessão com os dados usados no registo para receber um novo link. No login, “Esqueci-me da palavra-passe” envia um link válido por 20 minutos. Em “Perfil e empresa” podes atualizar nome, logótipo e foto. Cria menus, carrega imagens, adiciona produtos e publica.
 
 As imagens são guardadas em `backend/uploads/companies/{userId}/menus/{menuId}`, `backend/uploads/companies/{userId}/brand` e `backend/uploads/users/{userId}/profile`. A pasta não está no `.gitignore` e contém um `.gitkeep`, conforme pedido. Se adicionares imagens carregadas ao GitHub, elas passam a fazer parte do repositório; não uses fotos privadas ou dados que não devam ser públicos.
 

@@ -10,12 +10,15 @@ import PlansView from '../views/PlansView.vue'
 import AdminView from '../views/AdminView.vue'
 import PublicMenuView from '../views/PublicMenuView.vue'
 import PasswordResetView from '../views/PasswordResetView.vue'
+import EmailVerificationView from '../views/EmailVerificationView.vue'
+import AdminActivityView from '../views/AdminActivityView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', redirect: '/app' },
     { path: '/login', component: AuthView, meta: { guest: true } },
+    { path: '/confirm-email', component: EmailVerificationView },
     { path: '/forgot-password', component: PasswordResetView, props: { mode: 'request' }, meta: { guest: true } },
     { path: '/reset-password', component: PasswordResetView, props: { mode: 'reset' }, meta: { guest: true } },
     { path: '/m/:slug', component: PublicMenuView },
@@ -31,6 +34,7 @@ const router = createRouter({
       { path: 'users', component: AdminView, props: { section: 'users' } },
       { path: 'plans', component: AdminView, props: { section: 'plans' } },
       { path: 'requests', component: AdminView, props: { section: 'requests' } },
+      { path: 'activity', component: AdminActivityView },
     ] },
     { path: '/:pathMatch(.*)*', redirect: '/app' },
   ],
