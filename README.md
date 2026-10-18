@@ -4,7 +4,7 @@ SaaS de demonstração para criar, gerir e publicar cardápios digitais com URL 
 
 ## Funcionalidades
 
-- Registo e login de proprietários com senha bcrypt e token JWT.
+- Registo de proprietário só após confirmação de email; senha com bcrypt e sessão JWT.
 - Recuperação de palavra-passe por email SMTP com token de uso único e validade de 20 minutos.
 - Subscrição Free automática e limite de 3 menus aplicado numa transação MySQL.
 - Criação, edição, publicação e remoção de menus; gestão de categorias e produtos.
@@ -50,7 +50,9 @@ Node.js 20.19+ ou 22.12+ (LTS recomendado), npm e MySQL 8.0+. Não utiliza Docke
 
 3. Edita `backend/.env` com os dados locais do MySQL. Define `JWT_SECRET` com pelo menos 32 caracteres e substitui a senha de exemplo do administrador. `PUBLIC_API_URL` pode ser definido para a origem pública da API; por omissão usa `http://localhost:3000`. Copia `PLATFORM_WHATSAPP_NUMBER` e `PLATFORM_CONTACT_EMAIL` de `backend/contact-settings.example` para `backend/.env`; usa o WhatsApp em formato internacional, apenas com dígitos. Para recuperação de senha, configura também as variáveis de `backend/mail-settings.example` no ambiente do backend. Não publiques ficheiros `.env` nem senhas.
 
-4. Instala e inicia a API:
+4. Configura o SMTP em `backend/.env` a partir de `backend/mail-settings.example` para envio do código de confirmação e recuperação de senha.
+
+5. Instala e inicia a API:
 
    ```powershell
    Set-Location backend
@@ -60,7 +62,7 @@ Node.js 20.19+ ou 22.12+ (LTS recomendado), npm e MySQL 8.0+. Não utiliza Docke
 
    A API fica em `http://localhost:3000/api`. No arranque, se `ADMIN_NAME`, `ADMIN_EMAIL` e `ADMIN_PASSWORD` estiverem definidos, o administrador é criado apenas quando o email ainda não existe. Uma senha já existente nunca é redefinida.
 
-5. Noutro terminal, instala e inicia o frontend:
+6. Noutro terminal, instala e inicia o frontend:
 
    ```powershell
    Set-Location frontend
@@ -74,7 +76,7 @@ Para envio SMTP pelo cPanel, configura no Node.js Setup `SMTP_HOST`, `SMTP_PORT`
 
 ## Utilização
 
-Cria uma conta em “Criar conta” e indica também o nome comercial. O registo atribui sempre o papel OWNER e o plano Free. Em “Perfil e empresa” podes atualizar o nome, logótipo e foto de perfil. Cria menus em “Os meus menus”, carrega imagens, adiciona categorias/produtos e publica. O menu público identifica primeiro a empresa e depois o cardápio. O QR Code usa `VITE_PUBLIC_APP_URL`, não o endereço da API.
+Em “Criar conta”, indica os teus dados e confirma o código de 6 dígitos enviado por email; só depois a conta OWNER e o plano Free são criados. O código expira em 15 minutos. No login, “Esqueci-me da palavra-passe” envia um link válido por 20 minutos. Em “Perfil e empresa” podes atualizar nome, logótipo e foto. Cria menus, carrega imagens, adiciona produtos e publica.
 
 As imagens são guardadas em `backend/uploads/companies/{userId}/menus/{menuId}`, `backend/uploads/companies/{userId}/brand` e `backend/uploads/users/{userId}/profile`. A pasta não está no `.gitignore` e contém um `.gitkeep`, conforme pedido. Se adicionares imagens carregadas ao GitHub, elas passam a fazer parte do repositório; não uses fotos privadas ou dados que não devam ser públicos.
 
@@ -95,14 +97,14 @@ Na pasta `frontend/`:
 npm run build
 ```
 
-O conjunto automatizado atual tem testes unitários para o limite e endpoint de saúde e não precisa de MySQL. Ainda não existe uma suite de integração/end-to-end para os fluxos SQL; validar autenticação e persistência exige iniciar a aplicação com MySQL e o schema preparados.
+O conjunto automatizado atual tem testes unitários para o limite, endpoint de saúde e validação de uploads; não precisa de MySQL. Ainda não existe uma suite de integração/end-to-end para os fluxos SQL/email; estes exigem MySQL e SMTP preparados.
 
 ## Limitações da demo
 
 - A sessão fica em `localStorage` para sobreviver a reloads e é revalidada em `/auth/me`; XSS pode expor tokens, por isso em produção deve migrar para cookie `HttpOnly`, `Secure` e `SameSite`.
 - Os uploads são locais ao servidor; não há armazenamento externo, processamento/redimensionamento ou backup automático.
 - A ativação do upgrade é manual; não existe pagamento.
-- A recuperação por email só funciona depois de configurar SMTP no backend e aplicar a tabela `password_reset_tokens` com `database/schema.sql`.
+- Confirmação de registo e recuperação de senha dependem do SMTP; a base precisa das tabelas `pending_registrations` e `password_reset_tokens`.
 - A limitação básica de login mantém contadores em memória e não substitui proteção de produção distribuída.
 - Não há refresh token, auditoria administrativa ou política de retenção; a recuperação depende da disponibilidade e dos limites SMTP do alojamento.
 - Não foi possível validar operações contra MySQL neste ambiente se o serviço/cliente não estiver instalado e ativo.

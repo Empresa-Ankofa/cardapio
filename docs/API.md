@@ -6,12 +6,15 @@ Prefixo local: `http://localhost:3000/api`. Sucesso usa `{ "data": ... }`; erros
 
 ## Autenticação
 
-- `POST /auth/register` — `{ "name": "Ana", "company_name": "Restaurante da Ana", "email": "ana@example.com", "password": "senha-com-10-caracteres" }`; cria conta, perfil comercial e plano Free.
+- `POST /auth/register` — `{ "name": "Ana", "company_name": "Restaurante da Ana", "email": "ana@example.com", "password": "senha-com-10-caracteres" }`; envia um código de confirmação. A conta ainda não é criada.
+- `POST /auth/register/verify` — `{ "email": "ana@example.com", "code": "123456" }`; confirma o email e então cria a conta, o perfil comercial e o plano Free; devolve sessão JWT.
 - `POST /auth/login` — `{ "email": "ana@example.com", "password": "..." }`; devolve `{ "data": { "user", "accessToken" } }`.
 - `GET /auth/me` — identidade autenticada, sem hash de senha.
 - `PATCH /auth/profile` — `{ "company_name": "Restaurante da Ana" }`; atualiza o nome comercial da conta autenticada.
 - `POST /auth/forgot-password` — `{ "email": "ana@example.com" }`; sempre devolve uma resposta genérica para não revelar se a conta existe. Se a conta estiver ativa e SMTP estiver configurado, envia um link válido por 20 minutos.
 - `POST /auth/reset-password` — `{ "token": "<token-do-link>", "password": "nova-senha-com-10-caracteres" }`; usa o token uma vez e invalida os outros links dessa conta.
+
+O código de registo tem 6 dígitos, expira em 15 minutos e aceita até 5 tentativas. O email é enviado por SMTP configurado no ambiente do backend. A resposta do pedido de recuperação não revela se o email existe.
 
 ## Imagens
 

@@ -1,8 +1,8 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpException, HttpStatus, Logger, Patch, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpException, HttpStatus, Logger, Patch, Post, Req, ServiceUnavailableException, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { Request } from 'express';
 import { DatabaseService } from '../database/database.service.js';
 import { AuthGuard } from '../common/auth.guard.js';
@@ -17,6 +17,10 @@ class RegisterDto {
 class LoginDto {
   @IsEmail() email!: string;
   @IsString() @MinLength(1) password!: string;
+}
+class VerifyRegistrationDto {
+  @IsEmail() @MaxLength(190) email!: string;
+  @IsString() @Matches(/^\d{6}$/) code!: string;
 }
 class CompanyProfileDto {
   @IsString() @MinLength(2) @MaxLength(160) company_name!: string;
@@ -34,30 +38,87 @@ export class AuthController {
   private readonly logger = new Logger(AuthController.name);
   private readonly attempts = new Map<string, { count: number; since: number }>();
   private readonly resetAttempts = new Map<string, { count: number; since: number }>();
+  private readonly registrationAttempts = new Map<string, { count: number; since: number }>();
+  private readonly verificationAttempts = new Map<string, { count: number; since: number }>();
   constructor(private readonly db: DatabaseService, private readonly jwt: JwtService, private readonly mail: MailService) {}
 
   @Post('register')
-  async register(@Body() input: RegisterDto) {
+  async register(@Body() input: RegisterDto, @Req() request: Request) {
     const email = input.email.toLowerCase().trim();
+    const genericMessage = 'Se o email estiver disponível, receberás um código de confirmação.';
+    this.enforceRateLimit(this.registrationAttempts, request.ip ?? 'unknown', 5, 'Aguarda 15 minutos antes de pedir outro código.');
+    const [existing] = await this.db.rows('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
+    if (existing) return { data: { message: genericMessage } };
+
     const passwordHash = await bcrypt.hash(input.password, 12);
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const codeHash = this.hashRegistrationCode(email, code);
+    const name = input.name.trim();
+    const companyName = input.company_name?.trim() || name;
+    await this.db.execute(
+      `INSERT INTO pending_registrations (email, name, company_name, password_hash, code_hash, attempts, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, 0, DATE_ADD(NOW(), INTERVAL 15 MINUTE), NOW())
+       ON DUPLICATE KEY UPDATE name = VALUES(name), company_name = VALUES(company_name), password_hash = VALUES(password_hash),
+       code_hash = VALUES(code_hash), attempts = 0, expires_at = VALUES(expires_at), created_at = NOW()`,
+      [email, name, companyName, passwordHash, codeHash],
+    );
     try {
-      const user = await this.db.transaction(async (connection) => {
-        const [plans] = await connection.execute<any[]>('SELECT id FROM plans WHERE slug = ? AND is_active = 1', ['free']);
-        if (!plans[0]) throw new BadRequestException('O plano Free não está configurado.');
-        const [result] = await connection.execute<any>(
-          'INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, \'OWNER\')',
-          [input.name.trim(), email, passwordHash],
-        );
-        await connection.execute('INSERT INTO user_subscriptions (user_id, plan_id) VALUES (?, ?)', [result.insertId, plans[0].id]);
-        const companyName = input.company_name?.trim() || input.name.trim();
-        await connection.execute('INSERT INTO company_profiles (user_id, company_name) VALUES (?, ?)', [result.insertId, companyName]);
-        return { id: result.insertId, name: companyName, email, role: 'OWNER', company_name: companyName, company_logo_url: null, avatar_url: null };
-      });
-      return { data: await this.session(user) };
-    } catch (error: any) {
-      if (error?.code === 'ER_DUP_ENTRY') throw new ConflictException('Este email já está registado.');
-      throw error;
+      await this.mail.sendRegistrationCode(email, companyName, code);
+    } catch {
+      await this.db.execute('DELETE FROM pending_registrations WHERE email = ?', [email]);
+      throw new ServiceUnavailableException('Não foi possível enviar o código agora. Tenta novamente mais tarde.');
     }
+    return { data: { message: genericMessage } };
+  }
+
+  @Post('register/verify')
+  async verifyRegistration(@Body() input: VerifyRegistrationDto, @Req() request: Request) {
+    const email = input.email.toLowerCase().trim();
+    this.enforceRateLimit(this.verificationAttempts, request.ip ?? 'unknown', 10, 'Aguarda antes de tentar confirmar novamente.');
+    const providedHash = this.hashRegistrationCode(email, input.code);
+
+    const user = await this.db.transaction(async (connection) => {
+      const [pendingRows] = await connection.execute<any[]>(
+        'SELECT * FROM pending_registrations WHERE email = ? FOR UPDATE', [email],
+      );
+      const pending = pendingRows[0];
+      if (!pending || new Date(pending.expires_at).getTime() <= Date.now() || Number(pending.attempts) >= 5) {
+        if (pending) await connection.execute('DELETE FROM pending_registrations WHERE email = ?', [email]);
+        return null;
+      }
+
+      const expected = Buffer.from(String(pending.code_hash), 'hex');
+      const provided = Buffer.from(providedHash, 'hex');
+      if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
+        const attempts = Number(pending.attempts) + 1;
+        if (attempts >= 5) await connection.execute('DELETE FROM pending_registrations WHERE email = ?', [email]);
+        else await connection.execute('UPDATE pending_registrations SET attempts = ? WHERE email = ?', [attempts, email]);
+        return null;
+      }
+
+      const [plans] = await connection.execute<any[]>('SELECT id FROM plans WHERE slug = ? AND is_active = 1', ['free']);
+      if (!plans[0]) throw new BadRequestException('O plano Free não está configurado.');
+      try {
+        const [inserted] = await connection.execute<any>(
+          "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'OWNER')",
+          [pending.name, email, pending.password_hash],
+        );
+        const userId = inserted.insertId as number;
+        await connection.execute('INSERT INTO user_subscriptions (user_id, plan_id) VALUES (?, ?)', [userId, plans[0].id]);
+        await connection.execute('INSERT INTO company_profiles (user_id, company_name) VALUES (?, ?)', [userId, pending.company_name]);
+        await connection.execute('DELETE FROM pending_registrations WHERE email = ?', [email]);
+        return { id: userId, name: pending.name, email, role: 'OWNER', company_name: pending.company_name, company_logo_url: null, avatar_url: null };
+      } catch (error: any) {
+        if (error?.code === 'ER_DUP_ENTRY') {
+          await connection.execute('DELETE FROM pending_registrations WHERE email = ?', [email]);
+          return null;
+        }
+        throw error;
+      }
+    });
+
+    if (!user) throw new BadRequestException('O código é inválido ou expirou. Pede um novo código.');
+    return { data: await this.session(user) };
   }
 
   @Post('login')
@@ -159,5 +220,19 @@ export class AuthController {
   private async session(user: { id: number; name: string; email: string; role: string; company_name?: string | null; company_logo_url?: string | null; avatar_url?: string | null }) {
     const accessToken = await this.jwt.signAsync({ sub: user.id });
     return { user, accessToken };
+  }
+
+  private hashRegistrationCode(email: string, code: string) {
+    return createHmac('sha256', process.env.JWT_SECRET!).update(`${email}:${code}`).digest('hex');
+  }
+
+  private enforceRateLimit(store: Map<string, { count: number; since: number }>, key: string, max: number, message: string) {
+    const now = Date.now();
+    const current = store.get(key);
+    if (current && now - current.since < 15 * 60_000 && current.count >= max) {
+      throw new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    if (!current || now - current.since >= 15 * 60_000) store.set(key, { count: 1, since: now });
+    else current.count += 1;
   }
 }
