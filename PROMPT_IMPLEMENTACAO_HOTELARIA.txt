@@ -1,0 +1,90 @@
+PROMPT PARA IMPLEMENTAR UMA PLATAFORMA SAAS DE HOTELARIA E HOSPEDARIA
+
+Assume o papel de engenheiro de software sénior. Implementa neste repositório uma plataforma SaaS para hotéis, hospedarias, pousadas, hostels e alojamentos semelhantes. O repositório atual contém uma plataforma de cardápios digitais e serve como referência de arquitetura, qualidade e convenções; adapta o produto para hotelaria sem manter funcionalidades de cardápio que já não façam sentido.
+
+OBJETIVO DO PRODUTO
+
+O dono ou a gestão de cada alojamento cria uma conta e usa um painel privado para gerir os dados da propriedade, tipos de quarto, capacidade, preços, disponibilidade e reservas. Cada propriedade pode publicar uma página pública própria, acessível por URL e QR Code.
+
+O hóspede NÃO precisa de criar conta nem iniciar sessão. Pode consultar a página pública, ver quartos e condições, escolher datas e enviar um pedido de reserva com nome, email, telefone e número de hóspedes. A gestão recebe o pedido e pode confirmá-lo, rejeitá-lo ou comunicar com o hóspede. A confirmação e as atualizações devem ser enviadas por email quando o SMTP estiver configurado. O QR Code é apenas uma forma de abrir a página pública; não deve ser obrigatório para pesquisar ou reservar.
+
+PRINCÍPIOS E CONVENÇÕES A PRESERVAR
+
+- Antes de alterar código, inspeciona a estrutura, os padrões de módulos, os testes e as instruções existentes no repositório. Não faças uma reescrita cega.
+- Preserva a stack e as convenções existentes: Vue 3, TypeScript, Vite, Vue Router e CSS próprio no frontend; NestJS, TypeScript, mysql2 e validação com class-validator/class-transformer no backend; MySQL 8 e InnoDB.
+- Mantém SQL manual, sem ORM e sem criar ou alterar tabelas automaticamente no arranque da API. Usa o ficheiro database/schema-hotelaria.sql como esquema inicial de referência para este produto.
+- Não substituas nem executes alterações destrutivas ao database/schema.sql existente. Não uses DROP, não apagues dados e não alteres dados existentes sem uma migração explícita, segura e documentada.
+- Mantém respostas JSON consistentes, validação no servidor, erros previsíveis, autenticação e autorização por organização/propriedade. Nunca confies apenas na filtragem feita pelo frontend.
+- Mantém o estilo simples e organizado do projeto; evita abstrações, dependências e alterações não necessárias. Não introduzas segredos nem credenciais fixas no código.
+- Interface e documentação em português claro, responsivas e acessíveis. Usa AOA como moeda inicial configurável e Africa/Luanda como fuso horário inicial configurável; guarda e compara datas de forma consistente no servidor.
+
+MODELO DE UTILIZADORES E ACESSO
+
+- Os utilizadores da plataforma são os donos e colaboradores do alojamento. A autenticação é obrigatória para o painel de gestão.
+- Permite que uma organização tenha uma ou mais propriedades e que tenha membros com papéis OWNER, MANAGER e RECEPTIONIST, com permissões apropriadas. Um utilizador não pode consultar ou alterar dados de outra organização, mesmo manipulando IDs na API.
+- Mantém o papel administrativo da plataforma separado dos papéis de cada alojamento.
+- Mantém os fluxos de confirmação de email e recuperação de senha do projeto, caso já estejam implementados, adaptando-os sem reduzir a segurança. Senhas devem ser guardadas apenas como hash seguro; tokens de utilização única devem ser armazenados como hash e ter validade.
+- Os hóspedes que fazem pedidos de reserva não são utilizadores da plataforma e não recebem sessão ou conta. Para consultar/gerir um pedido por link, usa um token aleatório forte, guarda apenas o respetivo hash e limita as ações permitidas.
+
+FUNCIONALIDADES DO PAINEL
+
+1. Configuração da organização e alojamentos: nome, tipo de alojamento, descrição, logótipo, capa, galeria de imagens, morada, localização, contactos, moeda, fuso horário, horários de check-in/check-out, políticas e estado de publicação.
+2. Gestão de comodidades e serviços: Wi-Fi, estacionamento, pequeno-almoço, acessibilidade e outros itens configuráveis, com ordem de apresentação.
+3. Gestão de tipos de quarto: nome, descrição, fotos, capacidade de adultos/crianças, quantidade de unidades disponíveis, preço base por noite, estado ativo e ordem de apresentação. Não confundir tipo de quarto com uma reserva individual.
+4. Gestão de reservas: lista e detalhe com pesquisa/filtros por datas, estado, hóspede e referência; ações para confirmar, rejeitar, cancelar, marcar check-in, check-out e ausência, respeitando transições válidas de estado.
+5. Calendário de ocupação e disponibilidade por tipo de quarto, com indicação clara dos pedidos pendentes e reservas confirmadas. O painel deve mostrar conflitos e não permitir exceder a capacidade disponível.
+6. Página pública independente para cada alojamento, com URL curta e estável, metadados básicos, apresentação, imagens, comodidades, tipos de quarto, preços indicativos, políticas e formulário de pedido de reserva.
+7. Geração local de QR Code para a página pública, com ações de copiar link e descarregar/imprimir o código. Regenerar ou atualizar o QR quando a URL pública mudar.
+8. Planos comerciais configuráveis no backend e limites aplicados na API, por exemplo número de propriedades, tipos de quarto e unidades. As verificações de limite devem ser seguras perante pedidos concorrentes e apresentar erros estáveis para o frontend.
+9. Área ADMIN da plataforma para consultar organizações, utilizadores, alojamentos, planos e pedidos de upgrade, aplicando autorização estrita e registo de ações administrativas.
+
+RESERVAS E DISPONIBILIDADE
+
+- A primeira versão usa pedidos de reserva com confirmação manual pelo alojamento. Não integrar nem simular pagamentos online. Deixa o modelo preparado para registar pagamentos futuros sem recolher dados de cartão.
+- Validar datas, capacidade e dados de contacto no servidor. A data de saída tem de ser posterior à de entrada; calcular noites e valores no servidor.
+- O preço e a descrição cobrados/mostrados na reserva devem ficar guardados como snapshot nos itens da reserva, para alterações futuras ao tipo de quarto não reescreverem reservas antigas.
+- Considera pedido pendente como ocupação temporária apenas se houver uma regra explícita de expiração; se for adotada, guarda a validade e liberta a disponibilidade automaticamente depois de expirar. Documenta a regra. Não deixar pedidos pendentes bloquear quartos para sempre.
+- Para confirmar reservas, impedir overbooking com transação MySQL e bloqueio consistente das linhas de inventário/tipo de quarto. Verificar reservas que se sobrepõem ao intervalo pedido (check-in exclusivo, check-out exclusivo). Não confiar num cálculo feito apenas antes da transação.
+- As operações de criação e confirmação devem ser atómicas. Uma falha não pode deixar reserva parcialmente gravada, capacidade inconsistente ou histórico de estado incompleto.
+- Gerar referência pública não previsível ou suficientemente difícil de enumerar. Não expor IDs sequenciais como mecanismo de autorização.
+- Guardar histórico de alterações de estado com autor, data e observação quando aplicável. Não permitir transições arbitrárias só porque o cliente enviou um estado.
+
+SEGURANÇA, DADOS E UPLOADS
+
+- Aplicar validação e limites aos campos, uploads, pesquisa e paginação. Limitar formatos e tamanho de imagens, gerar nomes seguros e impedir traversal de caminhos.
+- Isolar ficheiros por organização/propriedade e não permitir que uma conta substitua ou elimine ficheiros de outra.
+- Não armazenar dados de cartão. Não incluir tokens, hashes de senha, segredos SMTP ou dados sensíveis em logs.
+- Aplicar proteção contra enumeração de contas, abuso do formulário público, spam e tentativas repetidas. Usar rate limiting adequado ao que já existe no projeto e documentar limitações que dependam de armazenamento distribuído.
+- Escapar conteúdo apresentado publicamente e evitar XSS. Não confiar em HTML enviado pelo utilizador.
+- Usar queries parametrizadas com mysql2. Confirmar propriedade/autorização em cada endpoint privado.
+
+INTERFACE E EXPERIÊNCIA
+
+- Mantém os padrões visuais e componentes existentes quando forem adequados, mas substitui a linguagem e os fluxos de restaurante/cardápio por hotelaria.
+- O painel deve priorizar tarefas reais de operação: ocupação, pedidos recentes, chegadas/saídas próximas e alertas de disponibilidade, sem dados fictícios apresentados como reais.
+- A página pública deve funcionar bem em telemóvel, ser rápida, mostrar informação essencial antes do formulário e não exigir login ao hóspede.
+- Incluir estados de carregamento, vazio, sucesso, erro, validação, confirmação de ações e indisponibilidade. Evitar perdas silenciosas de formulários.
+- Garantir navegação por teclado, rótulos de formulário, contraste e mensagens compreensíveis.
+
+API E DOCUMENTAÇÃO
+
+- Segue a organização de controllers, services, modules, guards, filtros, DTOs e respostas já adotada no backend.
+- Define endpoints para autenticação e perfil, organizações/membros, propriedades, tipos de quarto, comodidades, disponibilidade pública, pedidos/reservas, planos e administração. Mantém endpoints públicos separados dos privados.
+- Documenta endpoints, permissões, payloads, estados, códigos de erro e exemplos em docs/API.md.
+- Atualiza README.md com instalação, execução do schema inicial, variáveis de ambiente, uso e limitações. Não publicar valores secretos; atualizar ficheiros de exemplo de ambiente quando necessário.
+- Documenta claramente como instalar o novo schema num banco novo. O schema deve ser executado manualmente; a API não o cria no arranque.
+
+TESTES E CRITÉRIOS DE ACEITAÇÃO
+
+- Acrescenta testes unitários para regras de disponibilidade, transições de estado, limites de plano, autorização por tenant e validação de reservas.
+- Testa criação e confirmação concorrente para demonstrar que não ocorre overbooking. Se o ambiente de testes não tiver MySQL, cria testes unitários para a lógica e documenta os testes de integração que precisam de MySQL.
+- Testa que um hóspede pode consultar e pedir reserva sem login e que não pode aceder a dados privados de outros hóspedes.
+- Testa que utilizadores de uma organização não conseguem aceder a outra organização alterando IDs.
+- Corre os testes e builds disponíveis do backend e frontend. Corrige falhas introduzidas pela implementação; reporta claramente falhas preexistentes ou verificações impossíveis.
+- Não declares uma funcionalidade concluída se estiver apenas desenhada na interface e não tiver validação/API persistente.
+
+DEFINIÇÃO DE CONCLUÍDO
+
+O resultado deve permitir que um dono crie uma conta, configure e publique um alojamento, crie tipos de quarto, partilhe a página por link/QR e receba pedidos públicos de reserva sem login do hóspede. A equipa consegue rever e confirmar pedidos sem exceder o inventário, e os dados ficam isolados por organização.
+
+Implementa em incrementos pequenos. Primeiro apresenta um resumo curto da arquitetura atual e dos pontos que serão reaproveitados; depois implementa o produto de ponta a ponta, atualiza documentação e executa verificações. Não pares após apresentar um plano. Se encontrares dados ou alterações locais existentes, preserva-os e trabalha com eles. No fim, resume ficheiros alterados, funcionalidades entregues, comandos de teste executados e limitações reais restantes.
