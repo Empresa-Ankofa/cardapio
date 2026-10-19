@@ -78,7 +78,7 @@ Para envio SMTP pelo cPanel, configura no Node.js Setup `SMTP_HOST`, `SMTP_PORT`
 
 Em “Criar conta”, indica os teus dados e abre o link enviado por email; a confirmação cria a conta OWNER e o plano Free e inicia a sessão. O link expira em 24 horas. Se expirar, inicia sessão com os dados usados no registo para receber um novo link. No login, “Esqueci-me da palavra-passe” envia um link válido por 20 minutos. Em “Perfil e empresa” podes atualizar nome, logótipo e foto. Cria menus, carrega imagens, adiciona produtos e publica.
 
-Após o envio da confirmação, o email aparece a cinzento e só de leitura, com indicação para abrir a caixa de email. O endereço público do menu também é só de leitura e acompanha o nome automaticamente, sem acentos ou caracteres especiais. Ao mudar o nome de um menu existente e guardar, o link público muda; volta a descarregar e partilhar o QR Code atualizado.
+Após o envio da confirmação, o email aparece a cinzento e só de leitura, com indicação para abrir a caixa de email. O endereço público do menu também é só de   leitura e acompanha o nome automaticamente, sem acentos ou caracteres especiais. Ao mudar o nome de um menu existente e guardar, o link público muda; volta a descarregar e partilhar o QR Code atualizado.
 
 Após criar um menu, a lista “Os meus menus” é atualizada sem redirecionamento. Usa o botão “Produtos” no cartão do menu para adicionar produtos quando quiseres.
 
