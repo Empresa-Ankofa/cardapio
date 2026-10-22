@@ -1,10 +1,12 @@
-import { BadRequestException, ConflictException, Controller, ForbiddenException, Get, Param, ParseIntPipe, Patch, Post, Body, Req, UseGuards } from '@nestjs/common';
-import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
-import type { Request } from 'express';
+import { BadRequestException, ConflictException, Controller, ForbiddenException, Get, Param, ParseIntPipe, Patch, Post, Body, Req, Res, UseGuards } from '@nestjs/common';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import type { Request, Response } from 'express';
 import { AdminGuard, AuthGuard } from '../common/auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
+import { UploadsService } from '../uploads/uploads.service.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
 
-type AdminRequest = Request & { user: { id: number } };
+type AdminRequest = Request & { user: { id: number; name?: string; email?: string; role: string } };
 class PlanDto {
   @IsString() @MaxLength(100) name!: string;
   @IsString() @MaxLength(80) slug!: string;
@@ -25,14 +27,14 @@ class PlanUpdateDto {
 }
 class DecisionDto {
   @IsIn(['APPROVED', 'REJECTED']) status!: 'APPROVED' | 'REJECTED';
-  @IsOptional() @IsString() @MaxLength(1000) admin_note?: string;
+  @ValidateIf((decision: DecisionDto) => decision.status === 'REJECTED' || Boolean(decision.admin_note?.trim())) @IsString() @MinLength(3) @MaxLength(1000) admin_note?: string;
 }
 class StatusDto { @IsIn(['ACTIVE', 'BLOCKED']) status!: 'ACTIVE' | 'BLOCKED'; }
 
 @Controller('admin')
 @UseGuards(AuthGuard, AdminGuard)
 export class AdminController {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly db: DatabaseService, private readonly uploads: UploadsService, private readonly audit: AuditLogService) {}
 
   @Get('dashboard')
   async dashboard() {
@@ -113,15 +115,41 @@ export class AdminController {
   async requests() {
     return { data: await this.db.rows(
       `SELECT r.id, r.user_id, u.name AS owner_name, u.email, r.current_plan_id, cp.name AS current_plan,
-       r.requested_plan_id, rp.name AS requested_plan, rp.price, rp.currency, r.status, r.message,
+      r.requested_plan_id, rp.name AS requested_plan, COALESCE(r.amount, rp.price) AS price,
+      COALESCE(r.currency, rp.currency) AS currency, r.payment_method_label,
+      (r.proof_path IS NOT NULL) AS has_proof, r.status, r.message,
        r.admin_note, r.created_at FROM upgrade_requests r JOIN users u ON u.id = r.user_id
        JOIN plans cp ON cp.id = r.current_plan_id JOIN plans rp ON rp.id = r.requested_plan_id
        ORDER BY r.created_at DESC`,
     ) };
   }
 
+  @Get('requests/:id/proof')
+  async upgradeProof(@Param('id', ParseIntPipe) id: number, @Req() req: AdminRequest, @Res() response: Response) {
+    const [request] = await this.db.rows<any>(
+      'SELECT proof_path FROM upgrade_requests WHERE id = ? LIMIT 1', [id],
+    );
+    if (!request?.proof_path) throw new BadRequestException('Comprovativo não disponível para esta solicitação.');
+    const buffer = await this.uploads.readOrderProof(String(request.proof_path));
+    const extension = String(request.proof_path).split('.').pop();
+    const type = extension === 'pdf' ? 'application/pdf' : extension === 'png' ? 'image/png' : extension === 'webp' ? 'image/webp' : 'image/jpeg';
+    this.audit.record({
+      actorUserId: Number(req.user.id), actorName: req.user.name ?? null, actorEmail: req.user.email ?? null,
+      actorRole: req.user.role, action: 'GET /admin/requests/:id/proof', method: 'GET', route: '/admin/requests/:id/proof',
+      entityType: 'request', entityId: String(id), outcome: 'SUCCESS', httpStatus: 200,
+      ipAddress: req.ip ?? null, userAgent: req.get('user-agent')?.slice(0, 512) ?? null, details: null, createdAt: new Date(),
+    });
+    response.setHeader('Content-Type', type);
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('Content-Disposition', `inline; filename="comprovativo-upgrade-${id}.${extension}"`);
+    response.end(buffer);
+  }
+
   @Patch('requests/:id')
   async decideRequest(@Param('id', ParseIntPipe) id: number, @Body() input: DecisionDto, @Req() req: AdminRequest) {
+    if (input.status === 'REJECTED' && (input.admin_note?.trim().length ?? 0) < 3) {
+      throw new BadRequestException('Indica o motivo da rejeição, com pelo menos 3 caracteres.');
+    }
     await this.db.transaction(async (connection) => {
       const [requests] = await connection.execute<any[]>(
         'SELECT * FROM upgrade_requests WHERE id = ? FOR UPDATE', [id],
@@ -151,7 +179,7 @@ export class AdminController {
       }
       await connection.execute(
         'UPDATE upgrade_requests SET status = ?, admin_note = ?, resolved_at = NOW(), resolved_by = ? WHERE id = ?',
-        [input.status, input.admin_note ?? null, req.user.id, id],
+        [input.status, input.admin_note?.trim() || null, req.user.id, id],
       );
     });
     return { data: { id, status: input.status } };

@@ -1,7 +1,8 @@
 import { BadRequestException, Body, CanActivate, Controller, ExecutionContext, Get, HttpException, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, Req, Res, UnauthorizedException, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
-import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Request, Response } from 'express';
 import type { Express } from 'express';
@@ -23,6 +24,7 @@ class CreateOrderDto {
   @IsString() @MinLength(2) @MaxLength(120) customer_name!: string;
   @IsString() @MinLength(5) @MaxLength(40) customer_phone!: string;
   @IsString() @IsIn(['PICKUP', 'DELIVERY']) fulfillment!: string;
+  @Type(() => Number) @IsInt() @Min(1) payment_method_id!: number;
   @IsOptional() @IsString() @MaxLength(500) delivery_address?: string;
   @IsString() items!: string;
 }
@@ -32,7 +34,7 @@ class UpdateOrderDto {
   @IsOptional() @IsString() @MaxLength(500) rejection_reason?: string;
 }
 
-type UserRequest = Request & { user: { id: number; name?: string; email?: string; role: string; company_owner_id?: number | null } };
+type UserRequest = Request & { user: { id: number; name?: string; email?: string; role: string; company_owner_id?: number | null; can_manage_orders?: boolean } };
 type RequestedItem = { id: number; quantity: number };
 const codeAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const orderAttempts = new Map<string, { count: number; since: number }>();
@@ -89,7 +91,7 @@ export class OrdersController {
     try {
       const order = await this.db.transaction(async (connection) => {
         const [menus] = await connection.execute<any[]>(
-          `SELECT m.id, m.name, m.user_id, cp.company_name, cp.offers_delivery, cp.payment_instructions, p.currency
+          `SELECT m.id, m.name, m.user_id, cp.company_name, cp.offers_delivery, p.currency
            FROM menus m JOIN users u ON u.id = m.user_id
            LEFT JOIN company_profiles cp ON cp.user_id = u.id
            LEFT JOIN user_subscriptions s ON s.user_id = u.id AND s.status = 'ACTIVE'
@@ -98,9 +100,14 @@ export class OrdersController {
         );
         const menu = menus[0];
         if (!menu || Number(menu.user_id) !== ownerId) throw new BadRequestException('Este menu já não está disponível.');
-        if (!menu.payment_instructions?.trim()) throw new BadRequestException('O restaurante ainda não configurou os dados para transferência.');
         if (input.fulfillment === 'DELIVERY' && !menu.offers_delivery) throw new BadRequestException('Este restaurante não disponibiliza entrega.');
         if (input.fulfillment === 'DELIVERY' && !input.delivery_address?.trim()) throw new BadRequestException('Indica a morada para entrega.');
+        const [paymentMethods] = await connection.execute<any[]>(
+          'SELECT id, label FROM company_payment_methods WHERE id = ? AND company_owner_id = ? LIMIT 1 FOR UPDATE',
+          [input.payment_method_id, ownerId],
+        );
+        const paymentMethod = paymentMethods[0];
+        if (!paymentMethod) throw new BadRequestException('Seleciona um método de pagamento disponível neste restaurante.');
 
         const ids = [...quantities.keys()];
         const [items] = await connection.execute<any[]>(
@@ -117,11 +124,12 @@ export class OrdersController {
         const code = this.createOrderCode();
         const [created] = await connection.execute<any>(
           `INSERT INTO orders (menu_id, menu_name, company_owner_id, order_code, tracking_token_hash,
-           customer_name, customer_phone, fulfillment, delivery_address, total, currency, proof_path)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           customer_name, customer_phone, fulfillment, delivery_address, total, currency,
+           payment_method_id, payment_method_label, proof_path)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [menu.id, menu.name, ownerId, code, tokenHash, input.customer_name.trim(), input.customer_phone.trim(),
             input.fulfillment, input.fulfillment === 'DELIVERY' ? input.delivery_address!.trim() : null,
-            (totalCents / 100).toFixed(2), menu.currency ?? 'AOA', proofPath],
+            (totalCents / 100).toFixed(2), menu.currency ?? 'AOA', Number(paymentMethod.id), String(paymentMethod.label), proofPath],
         );
         for (const item of snapshots) {
           await connection.execute(
@@ -143,7 +151,7 @@ export class OrdersController {
     if (!/^[a-f0-9]{64}$/i.test(token)) throw new BadRequestException('Link de acompanhamento inválido.');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const [order] = await this.db.rows(
-      `SELECT o.order_code, o.menu_name, o.fulfillment, o.total, o.currency, o.status,
+      `SELECT o.order_code, o.menu_name, o.fulfillment, o.total, o.currency, o.payment_method_label, o.status,
        o.rejection_reason, o.created_at, o.updated_at, cp.company_name
        FROM orders o LEFT JOIN company_profiles cp ON cp.user_id = o.company_owner_id
        WHERE o.tracking_token_hash = ? LIMIT 1`, [tokenHash],
@@ -163,7 +171,7 @@ export class OrdersController {
     const allowed = ['PENDING', 'APPROVED', 'REJECTED', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED'];
     if (status && !allowed.includes(status)) throw new BadRequestException('Filtro de estado inválido.');
     const data = await this.db.rows(
-      `SELECT id, order_code, menu_name, customer_name, customer_phone, fulfillment, delivery_address,
+      `SELECT id, order_code, menu_name, customer_name, customer_phone, fulfillment, delivery_address, payment_method_label,
         total, currency, status, rejection_reason, created_at, updated_at,
         (SELECT GROUP_CONCAT(CONCAT(oi.quantity, ' x ', oi.item_name) ORDER BY oi.id SEPARATOR ', ')
          FROM order_items oi WHERE oi.order_id = orders.id) AS items_summary
@@ -226,7 +234,7 @@ export class OrdersController {
 
   private requireOrderAccess(request: UserRequest) {
     if (request.user.role === 'OWNER') return Number(request.user.id);
-    if (request.user.role === 'STAFF' && request.user.company_owner_id) return Number(request.user.company_owner_id);
+    if (request.user.role === 'STAFF' && request.user.company_owner_id && request.user.can_manage_orders) return Number(request.user.company_owner_id);
     throw new UnauthorizedException('Acesso reservado ao dono e à equipa do restaurante.');
   }
 

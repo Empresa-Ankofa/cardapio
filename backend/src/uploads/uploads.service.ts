@@ -72,16 +72,24 @@ export class UploadsService {
   }
 
   async saveOrderProof(ownerId: number, file: Express.Multer.File) {
+    return this.savePrivateProof('orders', ownerId, file);
+  }
+
+  async saveUpgradeProof(userId: number, file: Express.Multer.File) {
+    return this.savePrivateProof('upgrade-requests', userId, file);
+  }
+
+  private async savePrivateProof(folder: string, ownerId: number, file: Express.Multer.File) {
     if (!file?.buffer?.length) throw new BadRequestException('Anexa o comprovativo da transferência.');
     if (file.size > 10 * 1024 * 1024) throw new BadRequestException('O comprovativo não pode exceder 10 MB.');
     const extension = proofExtension(file.buffer);
     const filename = `${randomUUID()}.${extension}`;
-    const directory = resolve(this.privateRoot, 'orders', String(ownerId));
+    const directory = resolve(this.privateRoot, folder, String(ownerId));
     const destination = resolve(directory, filename);
     if (!destination.startsWith(`${this.privateRoot}${sep}`)) throw new BadRequestException('Destino de ficheiro inválido.');
     await mkdir(directory, { recursive: true });
     await writeFile(destination, file.buffer, { flag: 'wx' });
-    return `orders/${ownerId}/${filename}`;
+    return `${folder}/${ownerId}/${filename}`;
   }
 
   async readOrderProof(relativePath: string) {

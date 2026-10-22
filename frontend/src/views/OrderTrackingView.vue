@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router'
 import { api } from '../services/api'
 
 interface TrackedOrder {
-  order_code: string; menu_name: string; customer_name: string; fulfillment: 'PICKUP' | 'DELIVERY'
+  order_code: string; menu_name: string; customer_name: string; fulfillment: 'PICKUP' | 'DELIVERY'; payment_method_label?: string | null
   total: string; currency: string; status: string; rejection_reason?: string | null; created_at: string
   company_name?: string; items: { item_name: string; unit_price: string; quantity: number; line_total: string }[]
 }
@@ -42,7 +42,7 @@ onMounted(async () => {
       <span class="kicker">{{ order.company_name || 'PEDIDO DO RESTAURANTE' }}</span><div class="tracking-title"><h1>Pedido {{ order.order_code }}</h1><button class="icon-button" title="Copiar referência" aria-label="Copiar referência" @click="copyCode"><Copy :size="16" /></button><button class="icon-button" title="Atualizar estado" aria-label="Atualizar estado" @click="refreshOrder"><RefreshCw :size="16" /></button></div>
       <p class="tracking-status" :class="order.status.toLowerCase()">{{ statusLabel }}</p>
       <p class="tracking-hint">Guarda esta referência. Podes mostrar este ecrã no balcão ou imprimir/guardar em PDF.</p>
-      <div class="tracking-meta"><span><small>Pedido</small><b>{{ order.menu_name }}</b></span><span><small>Receção</small><b>{{ order.fulfillment === 'DELIVERY' ? 'Entrega' : 'Levantamento no restaurante' }}</b></span><span><small>Enviado</small><b>{{ date(order.created_at) }}</b></span></div>
+      <div class="tracking-meta"><span><small>Pedido</small><b>{{ order.menu_name }}</b></span><span><small>Receção</small><b>{{ order.fulfillment === 'DELIVERY' ? 'Entrega' : 'Levantamento no restaurante' }}</b></span><span v-if="order.payment_method_label"><small>Pagamento</small><b>{{ order.payment_method_label }}</b></span><span><small>Enviado</small><b>{{ date(order.created_at) }}</b></span></div>
       <div class="tracking-items"><div v-for="item in order.items" :key="`${item.item_name}-${item.quantity}`"><span>{{ item.quantity }} × {{ item.item_name }}</span><b>{{ money(item.line_total) }}</b></div><strong><span>Total</span><span>{{ money(order.total) }}</span></strong></div>
       <p v-if="order.status === 'PENDING'" class="tracking-next">O restaurante está a analisar o comprovativo. Atualiza esta página mais tarde para veres o estado.</p>
       <p v-if="order.status === 'REJECTED'" class="form-error">Motivo indicado pelo restaurante: {{ order.rejection_reason }}</p>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowUpRight, Copy, Download, Edit3, ExternalLink, Plus, Printer, QrCode, Trash2, Utensils, X } from '@lucide/vue'
 import QRCode from 'qrcode'
+import { toPng } from 'html-to-image'
 import { api, ApiFailure, send, uploadFile } from '../services/api'
 import { feedback } from '../services/feedback'
 import { withMediaLoading, type UploadProgress } from '../services/media-loading'
@@ -21,6 +22,9 @@ const error = ref('')
 const showForm = ref(false)
 const editingId = ref<number | null>(null)
 const qrMenu = ref<Menu | null>(null)
+const qrPreview = ref<HTMLElement | null>(null)
+const qrPrintImage = ref('')
+const exportingPreview = ref(false)
 const qrData = ref('')
 const qrSvgData = ref('')
 const publishingMenuId = ref<number | null>(null)
@@ -187,18 +191,53 @@ async function openQr(menu: Menu) {
   qrSvgData.value = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
   qrData.value = png
 }
-function downloadQr() { const link = document.createElement('a'); link.href = qrData.value; link.download = `${qrMenu.value?.slug ?? 'menu'}-qr.png`; link.click() }
+async function captureQrPreview() {
+  if (!qrPreview.value) throw new Error('A pré-visualização do cartão não está disponível.')
+  await document.fonts.ready
+  await Promise.all(Array.from(qrPreview.value.querySelectorAll('img')).map(image => image.decode().catch(() => undefined)))
+  return toPng(qrPreview.value, { pixelRatio: 2, backgroundColor: '#fffefa' })
+}
+function downloadQrCodePng() {
+  const link = document.createElement('a')
+  link.href = qrData.value
+  link.download = `${qrMenu.value?.slug ?? 'menu'}-qrcode.png`
+  link.click()
+}
+async function downloadPreviewPng() {
+  if (!qrPreview.value) return
+  exportingPreview.value = true
+  try {
+    const png = await captureQrPreview()
+    const link = document.createElement('a')
+    link.href = png
+    link.download = `${qrMenu.value?.slug ?? 'menu'}-cartao-qr.png`
+    link.click()
+  } catch (error) {
+    void feedback.error('Não foi possível descarregar', (error as Error).message)
+  } finally { exportingPreview.value = false }
+}
 function downloadQrSvg() {
   const svg = decodeURIComponent(qrSvgData.value.split(',')[1] ?? '')
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = `${qrMenu.value?.slug ?? 'menu'}-qr.svg`
+  link.download = `${qrMenu.value?.slug ?? 'menu'}-qrcode.svg`
   link.click()
   URL.revokeObjectURL(url)
 }
 async function copyUrl() { try { await navigator.clipboard.writeText(publicUrl.value); void feedback.success('Link copiado', 'Já podes partilhá-lo.'); } catch { void feedback.error('Não foi possível copiar', 'Seleciona e copia o endereço manualmente.'); } }
-function printQr() { window.print() }
+async function printQr() {
+  exportingPreview.value = true
+  try {
+    qrPrintImage.value = await captureQrPreview()
+    await nextTick()
+    const clearPrintImage = () => { qrPrintImage.value = '' }
+    window.addEventListener('afterprint', clearPrintImage, { once: true })
+    window.print()
+  } catch (error) {
+    void feedback.error('Não foi possível preparar a impressão', (error as Error).message)
+  } finally { exportingPreview.value = false }
+}
 onMounted(async () => {
   await load()
   if (route.query.new === '1') newMenu()
@@ -239,7 +278,7 @@ watch(() => form.value.name, value => { form.value.slug = slugify(value) }, { fl
     <div v-else-if="!visibleMenus.length" class="empty-state compact-empty"><span class="empty-mark"><Utensils :size="22" /></span><h3>Não há menus {{ menuStatus === 'published' ? 'publicados' : 'em rascunho' }}.</h3><p>Experimenta outro filtro para ver os teus menus.</p><button class="button outline" @click="setMenuStatus('all')">Ver todos os menus</button></div>
     <div v-else class="menu-grid"><article v-for="menu in visibleMenus" :key="menu.id" class="menu-card"><div class="menu-cover" :style="menu.cover_url ? { backgroundImage: `linear-gradient(0deg, rgba(20,39,27,.35), transparent), url('${menu.cover_url}')` } : undefined"><span class="status-pill" :class="menu.is_published ? 'published' : 'draft'">{{ menu.is_published ? 'Publicado' : 'Rascunho' }}</span><button class="icon-button cover-edit" title="Editar menu" @click="editMenu(menu)"><Edit3 :size="16" /></button></div><div class="menu-card-body"><div class="menu-card-title"><div><h2>{{ menu.name }}</h2><p>{{ menu.product_count ?? 0 }} produtos · <span>/m/{{ menu.slug }}</span></p></div></div><div class="menu-actions"><RouterLink class="button small outline" :to="`/app/menus/${menu.id}/items`"><Utensils :size="15" /> Produtos</RouterLink><button class="button small outline" @click="openQr(menu)"><QrCode :size="15" /> QR Code</button><button class="icon-button danger-hover" title="Eliminar menu" @click="removeMenu(menu)"><Trash2 :size="16" /></button></div><div class="publish-row"><button class="text-link" @click="togglePublish(menu)">{{ menu.is_published ? 'Despublicar' : 'Publicar menu' }}</button><a v-if="menu.is_published" :href="`/m/${menu.slug}`" target="_blank" rel="noreferrer" class="text-link">Abrir menu <ExternalLink :size="14" /></a><span v-else class="muted tiny">Só tu podes ver</span></div></div></article></div>
     <Teleport to="body"><div v-if="qrMenu" class="modal-backdrop"><section class="qr-dialog" role="dialog" aria-modal="true" aria-label="Cartão de mesa com QR Code">
-      <div class="printable-qr-card">
+      <div ref="qrPreview" class="printable-qr-card">
         <header class="print-brand"><img v-if="session.user?.company_logo_url" :src="session.user.company_logo_url" :alt="''" /><span v-else class="print-brand-mark">C</span><div><small>UMA EXPERIÊNCIA DE</small><strong>{{ session.user?.company_name || session.user?.name || 'Cardápio' }}</strong></div></header>
         <div class="print-rule"></div>
         <span class="print-card-kicker">CARDÁPIO DIGITAL</span>
@@ -252,7 +291,7 @@ watch(() => form.value.name, value => { form.value.slug = slugify(value) }, { fl
         <div class="print-card-footer">PREPARADO COM CUIDADO · {{ session.user?.company_name || 'CARDÁPIO' }}</div>
       </div>
       <p v-if="!qrMenu.is_published" class="form-error qr-screen-only">Publica este menu antes de partilhar o código.</p>
-      <div class="qr-actions qr-screen-only"><button class="button outline" aria-label="Copiar link" title="Copiar link" @click="copyUrl"><Copy :size="16" /><span class="qr-action-label">Copiar link</span></button><button class="button outline" aria-label="Descarregar SVG" title="Descarregar SVG" :disabled="!qrMenu.is_published" @click="downloadQrSvg"><Download :size="16" /><span class="qr-action-label">Descarregar SVG</span></button><button class="button primary" aria-label="Descarregar PNG" title="Descarregar PNG" :disabled="!qrMenu.is_published" @click="downloadQr"><Download :size="16" /><span class="qr-action-label">Descarregar PNG</span></button><button class="button quiet print-button" aria-label="Imprimir QR Code" title="Imprimir QR Code" :disabled="!qrMenu.is_published" @click="printQr"><Printer :size="16" /><span class="qr-action-label">Imprimir</span></button><button type="button" class="button quiet" aria-label="Fechar" title="Fechar" @click="qrMenu = null"><X :size="16" /><span class="qr-action-label">Fechar</span></button></div>
-    </section></div></Teleport>
+      <div class="qr-actions qr-screen-only"><button class="button outline" aria-label="Copiar link" title="Copiar link" @click="copyUrl"><Copy :size="16" /><span class="qr-action-label">Copiar link</span></button><button class="button outline" aria-label="Descarregar QR Code SVG" title="Descarregar QR Code SVG" :disabled="!qrMenu.is_published || exportingPreview" @click="downloadQrSvg"><Download :size="16" /><span class="qr-action-label">QR Code SVG</span></button><button class="button outline" aria-label="Descarregar QR Code PNG" title="Descarregar QR Code PNG" :disabled="!qrMenu.is_published || exportingPreview" @click="downloadQrCodePng"><Download :size="16" /><span class="qr-action-label">QR Code PNG</span></button><button class="button primary" aria-label="Descarregar pré-visualização PNG" title="Descarregar pré-visualização PNG" :disabled="!qrMenu.is_published || exportingPreview" @click="downloadPreviewPng"><Download :size="16" /><span class="qr-action-label">{{ exportingPreview ? 'A gerar imagem…' : 'Pré-visualização PNG' }}</span></button><button class="button quiet print-button" aria-label="Imprimir pré-visualização" title="Imprimir pré-visualização" :disabled="!qrMenu.is_published || exportingPreview" @click="printQr"><Printer :size="16" /><span class="qr-action-label">{{ exportingPreview ? 'A preparar…' : 'Imprimir' }}</span></button><button type="button" class="button quiet" aria-label="Fechar" title="Fechar" @click="qrMenu = null"><X :size="16" /><span class="qr-action-label">Fechar</span></button></div>
+    </section><img v-if="qrPrintImage" class="qr-print-image" :src="qrPrintImage" :alt="`Cartão QR Code ${qrMenu.name}`" /></div></Teleport>
   </section>
 </template>

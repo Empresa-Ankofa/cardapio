@@ -6,7 +6,7 @@ import { feedback } from '../services/feedback'
 
 interface Order {
   id: number; order_code: string; menu_name: string; customer_name: string; customer_phone: string
-  fulfillment: 'PICKUP' | 'DELIVERY'; delivery_address?: string; total: string; currency: string; status: string
+  fulfillment: 'PICKUP' | 'DELIVERY'; delivery_address?: string; payment_method_label?: string | null; total: string; currency: string; status: string
   rejection_reason?: string; created_at: string; items_summary?: string
 }
 const orders = ref<Order[]>([])
@@ -67,7 +67,7 @@ onMounted(load)
     <div v-else class="order-list">
       <article v-for="order in orders" :key="order.id" class="order-row">
         <div class="order-row-heading"><div><span class="order-code">{{ order.order_code }}</span><span class="status-pill" :class="order.status.toLowerCase()">{{ tabs.find(tab => tab.id === order.status)?.label ?? order.status }}</span></div><small>{{ date(order.created_at) }}</small></div>
-        <div class="order-customer"><b>{{ order.customer_name }}</b><a :href="`tel:${order.customer_phone}`">{{ order.customer_phone }}</a><span>{{ order.fulfillment === 'DELIVERY' ? `Entrega · ${order.delivery_address}` : 'Levantamento no restaurante' }}</span></div>
+        <div class="order-customer"><b>{{ order.customer_name }}</b><a :href="`tel:${order.customer_phone}`">{{ order.customer_phone }}</a><span>{{ order.fulfillment === 'DELIVERY' ? `Entrega · ${order.delivery_address}` : 'Levantamento no restaurante' }}</span><small v-if="order.payment_method_label">Pagamento: {{ order.payment_method_label }}</small></div>
         <div class="order-summary"><span>{{ order.menu_name }}<small class="order-items-summary">{{ order.items_summary }}</small></span><b>{{ money(order.total, order.currency) }}</b></div>
         <p v-if="order.rejection_reason" class="order-reason">Motivo: {{ order.rejection_reason }}</p>
         <div class="order-actions"><button class="button small outline" @click="openProof(order)"><FileText :size="15" /> Ver comprovativo</button><template v-if="order.status === 'PENDING'"><button class="button small primary" :disabled="busyId === order.id" @click="changeStatus(order, 'APPROVED')"><Check :size="15" /> Validar</button><button class="button small reject-action" :disabled="busyId === order.id" @click="changeStatus(order, 'REJECTED')"><X :size="15" /> Rejeitar</button></template><button v-for="action in next[order.status] ?? []" :key="action.status" class="button small primary" :disabled="busyId === order.id" @click="changeStatus(order, action.status)">{{ action.label }}</button></div>

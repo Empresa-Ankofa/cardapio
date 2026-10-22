@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Param, ParseIntPipe, Post, UploadedFile, UseGuards, UseInterceptors, Req } from '@nestjs/common';
+import { BadRequestException, Controller, ForbiddenException, Param, ParseIntPipe, Post, UploadedFile, UseGuards, UseInterceptors, Req } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import type { Request } from 'express';
@@ -6,7 +6,7 @@ import { AuthGuard } from '../common/auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
 import { UploadsService } from './uploads.service.js';
 
-type UserRequest = Request & { user: { id: number; name: string; company_name?: string | null } };
+type UserRequest = Request & { user: { id: number; name: string; role: string; company_owner_id?: number | null; can_manage_menus?: boolean; company_name?: string | null } };
 const imageUpload = FileInterceptor('file', {
   storage: memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
@@ -32,22 +32,25 @@ export class UploadsController {
   @Post('menus/:menuId')
   @UseInterceptors(imageUpload)
   async menuImage(@Param('menuId', ParseIntPipe) menuId: number, @UploadedFile() file: Express.Multer.File, @Req() req: UserRequest) {
-    const [menu] = await this.db.rows('SELECT id FROM menus WHERE id = ? AND user_id = ?', [menuId, req.user.id]);
+    const ownerId = this.menuOwnerId(req);
+    const [menu] = await this.db.rows('SELECT id FROM menus WHERE id = ? AND user_id = ?', [menuId, ownerId]);
     if (!menu) throw new BadRequestException('Este menu não pertence à tua conta.');
-    return { data: { url: await this.uploads.saveMenuImage(req.user.id, menuId, file) } };
+    return { data: { url: await this.uploads.saveMenuImage(ownerId, menuId, file) } };
   }
 
   @Post('menus/:menuId/video')
   @UseInterceptors(videoUpload)
   async menuVideo(@Param('menuId', ParseIntPipe) menuId: number, @UploadedFile() file: Express.Multer.File, @Req() req: UserRequest) {
-    const [menu] = await this.db.rows('SELECT id FROM menus WHERE id = ? AND user_id = ?', [menuId, req.user.id]);
+    const ownerId = this.menuOwnerId(req);
+    const [menu] = await this.db.rows('SELECT id FROM menus WHERE id = ? AND user_id = ?', [menuId, ownerId]);
     if (!menu) throw new BadRequestException('Este menu não pertence à tua conta.');
-    return { data: { url: await this.uploads.saveMenuVideo(req.user.id, menuId, file) } };
+    return { data: { url: await this.uploads.saveMenuVideo(ownerId, menuId, file) } };
   }
 
   @Post('company-logo')
   @UseInterceptors(imageUpload)
   async companyLogo(@UploadedFile() file: Express.Multer.File, @Req() req: UserRequest) {
+    if (req.user.role !== 'OWNER') throw new ForbiddenException('Apenas o dono pode alterar a identidade do restaurante.');
     const [profile] = await this.db.rows('SELECT company_name, logo_url FROM company_profiles WHERE user_id = ?', [req.user.id]);
     const url = await this.uploads.saveCompanyLogo(req.user.id, file);
     try {
@@ -81,5 +84,11 @@ export class UploadsController {
     }
     await this.uploads.removeProfileImage(req.user.id, profile?.profile_image_url);
     return { data: { url } };
+  }
+
+  private menuOwnerId(req: UserRequest) {
+    if (req.user.role === 'OWNER') return Number(req.user.id);
+    if (req.user.role === 'STAFF' && req.user.company_owner_id && req.user.can_manage_menus) return Number(req.user.company_owner_id);
+    throw new ForbiddenException('Não tens permissão para editar os menus deste restaurante.');
   }
 }

@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpException, HttpStatus, Logger, Param, Patch, Post, Req, ServiceUnavailableException, UnauthorizedException, UseGuards } from '@nestjs/common';
-import { IsBoolean, IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -24,13 +25,36 @@ class VerifyRegistrationDto {
 class ResendRegistrationDto {
   @IsEmail() @MaxLength(190) email!: string;
 }
+class PaymentMethodDto {
+  @IsString() @IsIn(['IBAN', 'EXPRESS', 'OTHER']) method_type!: 'IBAN' | 'EXPRESS' | 'OTHER';
+  @IsString() @MinLength(2) @MaxLength(120) label!: string;
+  @IsString() @MinLength(2) @MaxLength(500) value!: string;
+  @ValidateIf((method: PaymentMethodDto) => method.method_type === 'IBAN') @IsString() @MinLength(2) @MaxLength(120) account_holder?: string;
+}
 class CompanyProfileDto {
-  @IsString() @MinLength(2) @MaxLength(160) company_name!: string;
-  @IsOptional() @IsBoolean() offers_delivery?: boolean;
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(160) company_name?: string;
+  @IsOptional() @Transform(({ value }) => transformBoolean(value)) @IsBoolean() offers_delivery?: boolean;
   @IsOptional() @IsString() @MaxLength(500) payment_instructions?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => PaymentMethodDto) payment_methods?: PaymentMethodDto[];
 }
 class StaffInvitationDto {
   @IsEmail() @MaxLength(190) email!: string;
+}
+class StaffPermissionsDto {
+  @IsOptional() @Transform(({ value }) => transformBoolean(value)) @IsBoolean() can_view_dashboard?: boolean;
+  @IsOptional() @Transform(({ value }) => transformBoolean(value)) @IsBoolean() can_manage_menus?: boolean;
+  @IsOptional() @Transform(({ value }) => transformBoolean(value)) @IsBoolean() can_manage_orders?: boolean;
+  @IsOptional() @Transform(({ value }) => transformBoolean(value)) @IsBoolean() can_view_reports?: boolean;
+}
+const adminPermissionNames = ['dashboard', 'users', 'plans', 'payments', 'requests', 'reports', 'activity'] as const;
+class AdminStaffInvitationDto {
+  @IsEmail() @MaxLength(190) email!: string;
+  @IsArray() @ArrayMaxSize(adminPermissionNames.length) @IsIn(adminPermissionNames, { each: true }) permissions!: string[];
+}
+class AcceptAdminInvitationDto {
+  @IsString() @Matches(/^[a-f0-9]{64}$/i) token!: string;
+  @IsString() @MinLength(2) @MaxLength(120) name!: string;
+  @IsString() @MinLength(10) @MaxLength(100) password!: string;
 }
 class AcceptStaffInvitationDto {
   @IsString() @Matches(/^[a-f0-9]{64}$/i) token!: string;
@@ -47,6 +71,12 @@ class ForgotPasswordDto {
 class ResetPasswordDto {
   @IsString() @Matches(/^[a-f0-9]{64}$/i) token!: string;
   @IsString() @MinLength(10) @MaxLength(100) password!: string;
+}
+
+function transformBoolean(value: unknown) {
+  if (value === true || value === 1 || value === '1' || value === 'true') return true;
+  if (value === false || value === 0 || value === '0' || value === 'false') return false;
+  return value;
 }
 
 @Controller('auth')
@@ -148,7 +178,8 @@ export class AuthController {
     }
     if (!attempt || now - attempt.since >= 15 * 60_000) this.attempts.set(ip, { count: 0, since: now });
     const [user] = await this.db.rows(
-        `SELECT u.id, u.name, u.email, u.password_hash, u.role, u.status, u.company_owner_id, p.company_name,
+        `SELECT u.id, u.name, u.email, u.password_hash, u.role, u.status, u.company_owner_id, u.admin_permissions,
+         u.can_view_dashboard, u.can_manage_menus, u.can_manage_orders, u.can_view_reports, p.company_name,
         p.logo_url AS company_logo_url, p.profile_image_url AS avatar_url, p.offers_delivery, p.payment_instructions
          FROM users u LEFT JOIN company_profiles p ON p.user_id = COALESCE(u.company_owner_id, u.id) WHERE u.email = ? LIMIT 1`,
       [input.email.toLowerCase().trim()],
@@ -171,7 +202,7 @@ export class AuthController {
       throw new UnauthorizedException('Email ou senha incorretos.');
     }
     this.attempts.delete(ip);
-    return { data: await this.session({ id: user.id, name: user.name, email: user.email, role: user.role, company_owner_id: user.company_owner_id, company_name: user.company_name, company_logo_url: user.company_logo_url, avatar_url: user.avatar_url, offers_delivery: user.offers_delivery, payment_instructions: user.payment_instructions }) };
+    return { data: await this.session({ id: user.id, name: user.name, email: user.email, role: user.role, admin_permissions: user.admin_permissions, company_owner_id: user.company_owner_id, can_view_dashboard: user.can_view_dashboard, can_manage_menus: user.can_manage_menus, can_manage_orders: user.can_manage_orders, can_view_reports: user.can_view_reports, company_name: user.company_name, company_logo_url: user.company_logo_url, avatar_url: user.avatar_url, offers_delivery: user.offers_delivery, payment_instructions: user.payment_instructions }) };
   }
 
   @Post('logout')
@@ -242,16 +273,52 @@ export class AuthController {
   @UseGuards(AuthGuard)
   async updateProfile(@Body() input: CompanyProfileDto, @Req() request: Request & { user: any }) {
     if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode alterar as definições do restaurante.');
-    const companyName = input.company_name.trim();
-    const paymentInstructions = input.payment_instructions == null
+    if (input.company_name === undefined && input.offers_delivery === undefined && input.payment_instructions === undefined && input.payment_methods === undefined) {
+      throw new BadRequestException('Indica pelo menos uma definição para atualizar.');
+    }
+    const companyName = input.company_name?.trim() || request.user.company_name || request.user.name;
+    const offersDelivery = input.offers_delivery ?? Boolean(request.user.offers_delivery);
+    const paymentInstructions = input.payment_instructions === undefined
       ? request.user.payment_instructions ?? null
-      : input.payment_instructions.trim() || null;
-    await this.db.execute(
-      `INSERT INTO company_profiles (user_id, company_name, offers_delivery, payment_instructions) VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE company_name = VALUES(company_name), offers_delivery = VALUES(offers_delivery), payment_instructions = VALUES(payment_instructions)`,
-      [request.user.id, companyName, input.offers_delivery ?? request.user.offers_delivery ?? false, paymentInstructions],
-    );
-    return { data: { company_name: companyName, offers_delivery: input.offers_delivery ?? request.user.offers_delivery ?? false, payment_instructions: paymentInstructions } };
+      : input.payment_instructions?.trim() || null;
+    const methods = input.payment_methods?.map((method) => ({
+      type: method.method_type,
+      label: method.label.trim(),
+      value: method.value.trim(),
+      accountHolder: method.method_type === 'IBAN' ? method.account_holder?.trim() ?? null : null,
+    }));
+    if (methods?.some(method => !method.label || !method.value || (method.type === 'IBAN' && !method.accountHolder))) {
+      throw new BadRequestException('Preenche o nome e os dados de cada método de pagamento.');
+    }
+    await this.db.transaction(async (connection) => {
+      await connection.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [request.user.id]);
+      await connection.execute(
+        `INSERT INTO company_profiles (user_id, company_name, offers_delivery, payment_instructions) VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE company_name = VALUES(company_name), offers_delivery = VALUES(offers_delivery), payment_instructions = VALUES(payment_instructions)`,
+        [request.user.id, companyName, offersDelivery, paymentInstructions],
+      );
+      if (methods) {
+        await connection.execute('DELETE FROM company_payment_methods WHERE company_owner_id = ?', [request.user.id]);
+        for (const [index, method] of methods.entries()) {
+          await connection.execute(
+            `INSERT INTO company_payment_methods (company_owner_id, method_type, label, value, account_holder, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [request.user.id, method.type, method.label, method.value, method.accountHolder, index],
+          );
+        }
+      }
+    });
+    return { data: { company_name: companyName, offers_delivery: offersDelivery, payment_instructions: paymentInstructions } };
+  }
+
+  @Get('payment-methods')
+  @UseGuards(AuthGuard)
+  async paymentMethods(@Req() request: Request & { user: any }) {
+    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode gerir os métodos de pagamento.');
+    return { data: await this.db.rows(
+      `SELECT id, method_type, label, value, account_holder, sort_order
+       FROM company_payment_methods WHERE company_owner_id = ? ORDER BY sort_order, id`, [request.user.id],
+    ) };
   }
 
   @Post('staff/invitations')
@@ -297,10 +364,10 @@ export class AuthController {
       );
       await connection.execute('DELETE FROM staff_invitations WHERE id = ?', [invitation.id]);
       const [owners] = await connection.execute<any[]>(
-        'SELECT u.name AS owner_name, p.company_name, p.offers_delivery FROM users u LEFT JOIN company_profiles p ON p.user_id = u.id WHERE u.id = ?',
+        'SELECT u.name AS owner_name, p.company_name, p.logo_url AS company_logo_url, p.offers_delivery FROM users u LEFT JOIN company_profiles p ON p.user_id = u.id WHERE u.id = ?',
         [invitation.company_owner_id],
       );
-      return { id: inserted.insertId, name: input.name.trim(), email: invitation.email, role: 'STAFF', company_owner_id: invitation.company_owner_id, company_name: owners[0]?.company_name ?? owners[0]?.owner_name, offers_delivery: owners[0]?.offers_delivery };
+      return { id: inserted.insertId, name: input.name.trim(), email: invitation.email, role: 'STAFF', company_owner_id: invitation.company_owner_id, can_view_dashboard: false, can_manage_menus: false, can_manage_orders: true, can_view_reports: false, company_name: owners[0]?.company_name ?? owners[0]?.owner_name, company_logo_url: owners[0]?.company_logo_url, offers_delivery: owners[0]?.offers_delivery };
     });
     if (!user) throw new BadRequestException('Este convite é inválido ou expirou.');
     return { data: await this.session(user) };
@@ -311,10 +378,41 @@ export class AuthController {
   async listStaff(@Req() request: Request & { user: any }) {
     if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode gerir funcionários.');
     const data = await this.db.rows(
-      `SELECT id, name, email, status, created_at FROM users
+      `SELECT id, name, email, status, created_at, can_view_dashboard, can_manage_menus, can_manage_orders, can_view_reports FROM users
        WHERE company_owner_id = ? AND role = 'STAFF' ORDER BY name`, [request.user.id],
     );
-    return { data };
+    return { data: data.map((member) => ({
+      ...member,
+      can_view_dashboard: Boolean(member.can_view_dashboard),
+      can_manage_menus: Boolean(member.can_manage_menus),
+      can_manage_orders: Boolean(member.can_manage_orders),
+      can_view_reports: Boolean(member.can_view_reports),
+    })) };
+  }
+
+  @Patch('staff/:id/permissions')
+  @UseGuards(AuthGuard)
+  async updateStaffPermissions(@Param('id') id: string, @Body() input: StaffPermissionsDto, @Req() request: Request & { user: any }) {
+    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode alterar permissões da equipa.');
+    const [member] = await this.db.rows(
+      `SELECT id, can_view_dashboard, can_manage_menus, can_manage_orders, can_view_reports
+       FROM users WHERE id = ? AND company_owner_id = ? AND role = 'STAFF' LIMIT 1`, [Number(id), request.user.id],
+    );
+    if (!member) throw new BadRequestException('Funcionário não encontrado.');
+    const permissions = {
+      can_view_dashboard: input.can_view_dashboard ?? Boolean(member.can_view_dashboard),
+      can_manage_menus: input.can_manage_menus ?? Boolean(member.can_manage_menus),
+      can_manage_orders: input.can_manage_orders ?? Boolean(member.can_manage_orders),
+      can_view_reports: input.can_view_reports ?? Boolean(member.can_view_reports),
+    };
+    if (!Object.values(permissions).some(Boolean)) throw new BadRequestException('O funcionário precisa de pelo menos uma permissão.');
+    await this.db.execute(
+      `UPDATE users SET can_view_dashboard = ?, can_manage_menus = ?, can_manage_orders = ?, can_view_reports = ?
+       WHERE id = ? AND company_owner_id = ? AND role = 'STAFF'`,
+      [permissions.can_view_dashboard, permissions.can_manage_menus, permissions.can_manage_orders,
+        permissions.can_view_reports, Number(id), request.user.id],
+    );
+    return { data: { id: Number(id), ...permissions } };
   }
 
   @Delete('staff/:id')
@@ -325,6 +423,90 @@ export class AuthController {
       "DELETE FROM users WHERE id = ? AND company_owner_id = ? AND role = 'STAFF'", [Number(id), request.user.id],
     );
     if (!result.affectedRows) throw new BadRequestException('Funcionário não encontrado.');
+    return { data: { message: 'Acesso removido.' } };
+  }
+
+  @Post('admin/staff/invitations')
+  @UseGuards(AuthGuard)
+  async invitePlatformStaff(@Body() input: AdminStaffInvitationDto, @Req() request: Request & { user: any }) {
+    if (request.user.role !== 'ADMIN') throw new UnauthorizedException('Apenas o admin principal pode convidar a equipa da plataforma.');
+    if (!input.permissions.length) throw new BadRequestException('Seleciona pelo menos uma permissão para o membro.');
+    const email = input.email.toLowerCase().trim();
+    const [existingUser] = await this.db.rows('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
+    if (existingUser) throw new BadRequestException('Este email já está associado a uma conta.');
+    const token = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    await this.db.execute(
+      `INSERT INTO platform_staff_invitations (email, permissions, token_hash, expires_at)
+       VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 48 HOUR))
+       ON DUPLICATE KEY UPDATE permissions = VALUES(permissions), token_hash = VALUES(token_hash),
+       expires_at = VALUES(expires_at), created_at = NOW()`,
+      [email, JSON.stringify([...new Set(input.permissions)]), tokenHash],
+    );
+    const inviteUrl = new URL('/accept-admin-invitation', process.env.FRONTEND_URL ?? 'http://localhost:5173');
+    inviteUrl.searchParams.set('token', token);
+    try { await this.mail.sendPlatformStaffInvitation(email, inviteUrl.toString()); }
+    catch (error) {
+      await this.db.execute('DELETE FROM platform_staff_invitations WHERE token_hash = ?', [tokenHash]);
+      throw error;
+    }
+    return { data: { message: 'Convite administrativo enviado.' } };
+  }
+
+  @Post('admin/staff/accept')
+  async acceptPlatformStaffInvitation(@Body() input: AcceptAdminInvitationDto) {
+    const tokenHash = createHash('sha256').update(input.token).digest('hex');
+    const passwordHash = await bcrypt.hash(input.password, 12);
+    const user = await this.db.transaction(async (connection) => {
+      const [rows] = await connection.execute<any[]>(
+        'SELECT id, email, permissions FROM platform_staff_invitations WHERE token_hash = ? AND expires_at > NOW() FOR UPDATE', [tokenHash],
+      );
+      const invitation = rows[0];
+      if (!invitation) return null;
+      const permissions = typeof invitation.permissions === 'string' ? JSON.parse(invitation.permissions) : invitation.permissions;
+      const [inserted] = await connection.execute<any>(
+        "INSERT INTO users (name, email, password_hash, role, admin_permissions) VALUES (?, ?, ?, 'PLATFORM_STAFF', ?)",
+        [input.name.trim(), invitation.email, passwordHash, JSON.stringify(permissions)],
+      );
+      await connection.execute('DELETE FROM platform_staff_invitations WHERE id = ?', [invitation.id]);
+      return { id: inserted.insertId, name: input.name.trim(), email: invitation.email, role: 'PLATFORM_STAFF', admin_permissions: permissions };
+    });
+    if (!user) throw new BadRequestException('Este convite é inválido ou expirou.');
+    return { data: await this.session(user) };
+  }
+
+  @Get('admin/staff')
+  @UseGuards(AuthGuard)
+  async listPlatformStaff(@Req() request: Request & { user: any }) {
+    if (request.user.role !== 'ADMIN') throw new UnauthorizedException('Apenas o admin principal pode gerir a equipa da plataforma.');
+    const rows = await this.db.rows<any>(
+      "SELECT id, name, email, admin_permissions, created_at FROM users WHERE role = 'PLATFORM_STAFF' ORDER BY name",
+    );
+    return { data: rows.map(member => ({
+      ...member,
+      admin_permissions: typeof member.admin_permissions === 'string' ? JSON.parse(member.admin_permissions) : member.admin_permissions ?? [],
+    })) };
+  }
+
+  @Patch('admin/staff/:id/permissions')
+  @UseGuards(AuthGuard)
+  async updatePlatformStaffPermissions(@Param('id') id: string, @Body() input: AdminStaffInvitationDto, @Req() request: Request & { user: any }) {
+    if (request.user.role !== 'ADMIN') throw new UnauthorizedException('Apenas o admin principal pode gerir a equipa da plataforma.');
+    if (!input.permissions.length) throw new BadRequestException('Seleciona pelo menos uma permissão para o membro.');
+    const result = await this.db.execute(
+      "UPDATE users SET admin_permissions = ? WHERE id = ? AND role = 'PLATFORM_STAFF'",
+      [JSON.stringify([...new Set(input.permissions)]), Number(id)],
+    );
+    if (!result.affectedRows) throw new BadRequestException('Membro da equipa não encontrado.');
+    return { data: { id: Number(id), admin_permissions: [...new Set(input.permissions)] } };
+  }
+
+  @Delete('admin/staff/:id')
+  @UseGuards(AuthGuard)
+  async removePlatformStaff(@Param('id') id: string, @Req() request: Request & { user: any }) {
+    if (request.user.role !== 'ADMIN') throw new UnauthorizedException('Apenas o admin principal pode gerir a equipa da plataforma.');
+    const result = await this.db.execute("DELETE FROM users WHERE id = ? AND role = 'PLATFORM_STAFF'", [Number(id)]);
+    if (!result.affectedRows) throw new BadRequestException('Membro da equipa não encontrado.');
     return { data: { message: 'Acesso removido.' } };
   }
 
@@ -354,9 +536,17 @@ export class AuthController {
     return { data: { message: 'Palavra-passe alterada com sucesso.' } };
   }
 
-  private async session(user: { id: number; name: string; email: string; role: string; company_owner_id?: number | null; company_name?: string | null; company_logo_url?: string | null; avatar_url?: string | null; offers_delivery?: boolean; payment_instructions?: string | null }) {
+  private async session(user: { id: number; name: string; email: string; role: string; admin_permissions?: string[] | string | null; company_owner_id?: number | null; can_view_dashboard?: boolean; can_manage_menus?: boolean; can_manage_orders?: boolean; can_view_reports?: boolean; company_name?: string | null; company_logo_url?: string | null; avatar_url?: string | null; offers_delivery?: boolean; payment_instructions?: string | null }) {
     const accessToken = await this.jwt.signAsync({ sub: user.id });
-    return { user, accessToken };
+    const normalizedUser = { ...user };
+    if (typeof user.admin_permissions === 'string') {
+      try { normalizedUser.admin_permissions = JSON.parse(user.admin_permissions) } catch { normalizedUser.admin_permissions = [] }
+    } else if (user.role === 'PLATFORM_STAFF' && !Array.isArray(user.admin_permissions)) normalizedUser.admin_permissions = [];
+    if (user.can_view_dashboard !== undefined) normalizedUser.can_view_dashboard = Boolean(user.can_view_dashboard);
+    if (user.can_manage_menus !== undefined) normalizedUser.can_manage_menus = Boolean(user.can_manage_menus);
+    if (user.can_manage_orders !== undefined) normalizedUser.can_manage_orders = Boolean(user.can_manage_orders);
+    if (user.can_view_reports !== undefined) normalizedUser.can_view_reports = Boolean(user.can_view_reports);
+    return { user: normalizedUser, accessToken };
   }
 
   private hashRegistrationToken(token: string) {

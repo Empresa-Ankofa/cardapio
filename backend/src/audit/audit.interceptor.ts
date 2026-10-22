@@ -84,6 +84,7 @@ export class AuditInterceptor implements NestInterceptor {
   private entityType(route: string) {
       if (route.includes('/orders')) return 'order';
       if (route.includes('/auth/staff')) return 'user';
+      if (route.includes('/auth/admin/staff')) return 'user';
     if (route.startsWith('/uploads/')) return 'upload';
     if (route.includes('/categories')) return 'category';
     if (route.includes('/items')) return 'item';

@@ -23,6 +23,12 @@ export class PublicMenuController {
        c.name AS category_name FROM menu_items i LEFT JOIN menu_categories c ON c.id = i.category_id
        WHERE i.menu_id = (SELECT id FROM menus WHERE slug = ?) ORDER BY i.sort_order, i.name`, [slug],
     );
-    return { data: { ...menu, categories, items } };
+    const paymentMethods = await this.db.rows(
+      `SELECT id, method_type, label, value, account_holder, sort_order
+       FROM company_payment_methods
+       WHERE company_owner_id = (SELECT user_id FROM menus WHERE slug = ? LIMIT 1)
+       ORDER BY sort_order, id`, [slug],
+    );
+    return { data: { ...menu, payment_methods: paymentMethods, categories, items } };
   }
 }

@@ -24,7 +24,7 @@ export class AuditController {
     if (query.outcome === 'SUCCESS' || query.outcome === 'FAILURE') {
       conditions.push('outcome = ?'); values.push(query.outcome);
     }
-    if (query.role === 'ADMIN' || query.role === 'OWNER' || query.role === 'STAFF') {
+    if (query.role === 'ADMIN' || query.role === 'PLATFORM_STAFF' || query.role === 'OWNER' || query.role === 'STAFF') {
       conditions.push('actor_role = ?'); values.push(query.role);
     }
     this.addDateCondition(query.from, 'created_at >= ?', '00:00:00.000', conditions, values);
