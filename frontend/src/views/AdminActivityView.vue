@@ -51,6 +51,11 @@ const actionNames: Record<string, string> = {
   'POST /auth/forgot-password': 'Recuperação de palavra-passe',
   'POST /auth/reset-password': 'Palavra-passe redefinida',
   'PATCH /auth/profile': 'Perfil atualizado',
+  'POST /auth/staff/invitations': 'Convite de funcionário enviado',
+  'POST /auth/staff/accept': 'Convite de funcionário aceite',
+  'DELETE /auth/staff/:id': 'Acesso de funcionário removido',
+  'POST /public/menus/:slug/orders': 'Pedido criado',
+  'PATCH /orders/:id/status': 'Estado do pedido alterado',
   'POST /menus': 'Menu criado',
   'PATCH /menus/:id': 'Menu atualizado',
   'DELETE /menus/:id': 'Menu eliminado',
@@ -72,9 +77,9 @@ const actionNames: Record<string, string> = {
   'POST /uploads/profile': 'Foto de perfil atualizada',
   'POST /uploads/company-logo': 'Logótipo da empresa atualizado',
 }
-const roleLabels: Record<string, string> = { ADMIN: 'Administração', OWNER: 'Proprietário' }
+const roleLabels: Record<string, string> = { ADMIN: 'Administração', OWNER: 'Proprietário', STAFF: 'Funcionário' }
 const entityLabels: Record<string, string> = {
-  account: 'Conta', category: 'Categoria', item: 'Produto', menu: 'Menu', plan: 'Plano',
+  account: 'Conta', category: 'Categoria', item: 'Produto', menu: 'Menu', order: 'Pedido', plan: 'Plano',
   profile: 'Perfil', request: 'Solicitação', upload: 'Ficheiro', user: 'Utilizador', system: 'Sistema',
 }
 
@@ -83,7 +88,7 @@ function actionLabel(value: string) {
   const [method, ...routeParts] = value.split(' ')
   const route = routeParts.join(' ')
   const verb = method === 'POST' ? 'Criou' : method === 'DELETE' ? 'Eliminou' : method === 'PATCH' || method === 'PUT' ? 'Atualizou' : 'Acedeu a'
-  const entity = route.includes('/menus') ? 'menu' : route.includes('/items') ? 'produto' : route.includes('/categories') ? 'categoria' : route.includes('/plans') ? 'plano' : route.includes('/requests') ? 'solicitação' : route.includes('/users') ? 'utilizador' : route.includes('/uploads') ? 'ficheiro' : 'conta'
+  const entity = route.includes('/orders') ? 'pedido' : route.includes('/menus') ? 'menu' : route.includes('/items') ? 'produto' : route.includes('/categories') ? 'categoria' : route.includes('/plans') ? 'plano' : route.includes('/requests') ? 'solicitação' : route.includes('/users') || route.includes('/auth/staff') ? 'utilizador' : route.includes('/uploads') ? 'ficheiro' : 'conta'
   return `${verb} ${entity}`
 }
 
@@ -145,7 +150,7 @@ onMounted(load)
       <label class="search-box"><Search :size="16" /><input v-model.trim="search" placeholder="Pesquisar pessoa, ação ou detalhe" /></label>
       <label><span>Ação</span><select v-model="action"><option value="">Todas</option><option v-for="item in actions" :key="item" :value="item">{{ actionLabel(item) }}</option></select></label>
       <label><span>Resultado</span><select v-model="outcome"><option value="">Todos</option><option value="SUCCESS">Sucesso</option><option value="FAILURE">Falha</option></select></label>
-      <label><span>Perfil</span><select v-model="role"><option value="">Todos</option><option value="ADMIN">Administração</option><option value="OWNER">Proprietário</option></select></label>
+      <label><span>Perfil</span><select v-model="role"><option value="">Todos</option><option value="ADMIN">Administração</option><option value="OWNER">Proprietário</option><option value="STAFF">Funcionário</option></select></label>
       <label><span>De</span><input v-model="fromDate" type="date" /></label>
       <label><span>Até</span><input v-model="toDate" type="date" /></label>
       <div class="activity-filter-actions"><button class="button primary" :disabled="busy">Filtrar</button><button type="button" class="button quiet" :disabled="busy" @click="clearFilters">Limpar</button></div>

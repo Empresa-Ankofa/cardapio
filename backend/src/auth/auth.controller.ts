@@ -1,5 +1,5 @@
-import { BadRequestException, Body, Controller, Get, HttpException, HttpStatus, Logger, Patch, Post, Req, ServiceUnavailableException, UnauthorizedException, UseGuards } from '@nestjs/common';
-import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { BadRequestException, Body, Controller, Delete, Get, HttpException, HttpStatus, Logger, Param, Patch, Post, Req, ServiceUnavailableException, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { IsBoolean, IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -26,6 +26,16 @@ class ResendRegistrationDto {
 }
 class CompanyProfileDto {
   @IsString() @MinLength(2) @MaxLength(160) company_name!: string;
+  @IsOptional() @IsBoolean() offers_delivery?: boolean;
+  @IsOptional() @IsString() @MaxLength(500) payment_instructions?: string;
+}
+class StaffInvitationDto {
+  @IsEmail() @MaxLength(190) email!: string;
+}
+class AcceptStaffInvitationDto {
+  @IsString() @Matches(/^[a-f0-9]{64}$/i) token!: string;
+  @IsString() @MinLength(2) @MaxLength(120) name!: string;
+  @IsString() @MinLength(10) @MaxLength(100) password!: string;
 }
 class ChangePasswordDto {
   @IsString() @MinLength(1) @MaxLength(100) current_password!: string;
@@ -138,9 +148,9 @@ export class AuthController {
     }
     if (!attempt || now - attempt.since >= 15 * 60_000) this.attempts.set(ip, { count: 0, since: now });
     const [user] = await this.db.rows(
-      `SELECT u.id, u.name, u.email, u.password_hash, u.role, u.status, p.company_name,
-       p.logo_url AS company_logo_url, p.profile_image_url AS avatar_url
-       FROM users u LEFT JOIN company_profiles p ON p.user_id = u.id WHERE u.email = ? LIMIT 1`,
+        `SELECT u.id, u.name, u.email, u.password_hash, u.role, u.status, u.company_owner_id, p.company_name,
+        p.logo_url AS company_logo_url, p.profile_image_url AS avatar_url, p.offers_delivery, p.payment_instructions
+         FROM users u LEFT JOIN company_profiles p ON p.user_id = COALESCE(u.company_owner_id, u.id) WHERE u.email = ? LIMIT 1`,
       [input.email.toLowerCase().trim()],
     );
     const valid = user && user.status === 'ACTIVE' && await bcrypt.compare(input.password, user.password_hash);
@@ -161,7 +171,7 @@ export class AuthController {
       throw new UnauthorizedException('Email ou senha incorretos.');
     }
     this.attempts.delete(ip);
-    return { data: await this.session({ id: user.id, name: user.name, email: user.email, role: user.role, company_name: user.company_name, company_logo_url: user.company_logo_url, avatar_url: user.avatar_url }) };
+    return { data: await this.session({ id: user.id, name: user.name, email: user.email, role: user.role, company_owner_id: user.company_owner_id, company_name: user.company_name, company_logo_url: user.company_logo_url, avatar_url: user.avatar_url, offers_delivery: user.offers_delivery, payment_instructions: user.payment_instructions }) };
   }
 
   @Post('logout')
@@ -231,12 +241,91 @@ export class AuthController {
   @Patch('profile')
   @UseGuards(AuthGuard)
   async updateProfile(@Body() input: CompanyProfileDto, @Req() request: Request & { user: any }) {
+    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode alterar as definições do restaurante.');
     const companyName = input.company_name.trim();
+    const paymentInstructions = input.payment_instructions == null
+      ? request.user.payment_instructions ?? null
+      : input.payment_instructions.trim() || null;
     await this.db.execute(
-      `INSERT INTO company_profiles (user_id, company_name) VALUES (?, ?)
-       ON DUPLICATE KEY UPDATE company_name = VALUES(company_name)`, [request.user.id, companyName],
+      `INSERT INTO company_profiles (user_id, company_name, offers_delivery, payment_instructions) VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE company_name = VALUES(company_name), offers_delivery = VALUES(offers_delivery), payment_instructions = VALUES(payment_instructions)`,
+      [request.user.id, companyName, input.offers_delivery ?? request.user.offers_delivery ?? false, paymentInstructions],
     );
-    return { data: { company_name: companyName } };
+    return { data: { company_name: companyName, offers_delivery: input.offers_delivery ?? request.user.offers_delivery ?? false, payment_instructions: paymentInstructions } };
+  }
+
+  @Post('staff/invitations')
+  @UseGuards(AuthGuard)
+  async inviteStaff(@Body() input: StaffInvitationDto, @Req() request: Request & { user: any }) {
+    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode convidar funcionários.');
+    const email = input.email.toLowerCase().trim();
+    const [existing] = await this.db.rows('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
+    if (existing) throw new BadRequestException('Este email já está associado a uma conta.');
+    const token = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    await this.db.execute(
+      `INSERT INTO staff_invitations (company_owner_id, email, token_hash, expires_at)
+       VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 48 HOUR))
+       ON DUPLICATE KEY UPDATE token_hash = VALUES(token_hash), expires_at = VALUES(expires_at), created_at = NOW()`,
+      [request.user.id, email, tokenHash],
+    );
+    const inviteUrl = new URL('/accept-invitation', process.env.FRONTEND_URL ?? 'http://localhost:5173');
+    inviteUrl.searchParams.set('token', token);
+    try {
+      await this.mail.sendStaffInvitation(email, request.user.company_name ?? request.user.name, inviteUrl.toString());
+    } catch (error) {
+      await this.db.execute('DELETE FROM staff_invitations WHERE token_hash = ?', [tokenHash]);
+      throw error;
+    }
+    return { data: { message: 'Convite enviado.' } };
+  }
+
+  @Post('staff/accept')
+  async acceptStaffInvitation(@Body() input: AcceptStaffInvitationDto) {
+    const tokenHash = createHash('sha256').update(input.token).digest('hex');
+    const passwordHash = await bcrypt.hash(input.password, 12);
+    const user = await this.db.transaction(async (connection) => {
+      const [rows] = await connection.execute<any[]>(
+        `SELECT id, company_owner_id, email FROM staff_invitations
+         WHERE token_hash = ? AND expires_at > NOW() FOR UPDATE`, [tokenHash],
+      );
+      const invitation = rows[0];
+      if (!invitation) return null;
+      const [inserted] = await connection.execute<any>(
+        "INSERT INTO users (name, email, password_hash, role, company_owner_id) VALUES (?, ?, ?, 'STAFF', ?)",
+        [input.name.trim(), invitation.email, passwordHash, invitation.company_owner_id],
+      );
+      await connection.execute('DELETE FROM staff_invitations WHERE id = ?', [invitation.id]);
+      const [owners] = await connection.execute<any[]>(
+        'SELECT u.name AS owner_name, p.company_name, p.offers_delivery FROM users u LEFT JOIN company_profiles p ON p.user_id = u.id WHERE u.id = ?',
+        [invitation.company_owner_id],
+      );
+      return { id: inserted.insertId, name: input.name.trim(), email: invitation.email, role: 'STAFF', company_owner_id: invitation.company_owner_id, company_name: owners[0]?.company_name ?? owners[0]?.owner_name, offers_delivery: owners[0]?.offers_delivery };
+    });
+    if (!user) throw new BadRequestException('Este convite é inválido ou expirou.');
+    return { data: await this.session(user) };
+  }
+
+  @Get('staff')
+  @UseGuards(AuthGuard)
+  async listStaff(@Req() request: Request & { user: any }) {
+    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode gerir funcionários.');
+    const data = await this.db.rows(
+      `SELECT id, name, email, status, created_at FROM users
+       WHERE company_owner_id = ? AND role = 'STAFF' ORDER BY name`, [request.user.id],
+    );
+    return { data };
+  }
+
+  @Delete('staff/:id')
+  @UseGuards(AuthGuard)
+  async removeStaff(@Param('id') id: string, @Req() request: Request & { user: any }) {
+    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode gerir funcionários.');
+    const result = await this.db.execute(
+      "DELETE FROM users WHERE id = ? AND company_owner_id = ? AND role = 'STAFF'", [Number(id), request.user.id],
+    );
+    if (!result.affectedRows) throw new BadRequestException('Funcionário não encontrado.');
+    return { data: { message: 'Acesso removido.' } };
   }
 
   @Post('change-password')
@@ -265,7 +354,7 @@ export class AuthController {
     return { data: { message: 'Palavra-passe alterada com sucesso.' } };
   }
 
-  private async session(user: { id: number; name: string; email: string; role: string; company_name?: string | null; company_logo_url?: string | null; avatar_url?: string | null }) {
+  private async session(user: { id: number; name: string; email: string; role: string; company_owner_id?: number | null; company_name?: string | null; company_logo_url?: string | null; avatar_url?: string | null; offers_delivery?: boolean; payment_instructions?: string | null }) {
     const accessToken = await this.jwt.signAsync({ sub: user.id });
     return { user, accessToken };
   }

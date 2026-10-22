@@ -13,6 +13,10 @@ Prefixo local: `http://localhost:3000/api`. Sucesso usa `{ "data": ... }`; erros
 - `POST /auth/logout` — autenticado; regista o fim da sessão.
 - `GET /auth/me` — identidade autenticada, sem hash de senha.
 - `PATCH /auth/profile` — `{ "company_name": "Restaurante da Ana" }`; atualiza o nome comercial da conta autenticada.
+- `PATCH /auth/profile` — também aceita `offers_delivery` e `payment_instructions`; apenas OWNER pode alterar estas definições.
+- `POST /auth/staff/invitations` — `{ "email": "funcionario@example.com" }`; apenas OWNER envia um convite válido por 48 horas.
+- `POST /auth/staff/accept` — `{ "token": "...", "name": "...", "password": "..." }`; aceita o convite e cria uma sessão STAFF ligada ao dono.
+- `GET /auth/staff`, `DELETE /auth/staff/:id` — lista e remove funcionários; apenas OWNER.
 - `POST /auth/change-password` — `{ "current_password": "senha-atual", "new_password": "nova-senha-com-10-caracteres" }`; exige sessão autenticada e senha atual correta.
 - `POST /auth/forgot-password` — `{ "email": "ana@example.com" }`; sempre devolve uma resposta genérica para não revelar se a conta existe. Se a conta estiver ativa e SMTP estiver configurado, envia um link válido por 20 minutos.
 - `POST /auth/reset-password` — `{ "token": "<token-do-link>", "password": "nova-senha-com-10-caracteres" }`; usa o token uma vez e invalida os outros links dessa conta.
@@ -62,15 +66,22 @@ Todos exigem ADMIN:
 - `GET /admin/plans`, `POST /admin/plans`, `PATCH /admin/plans/:id`.
 - `GET /admin/requests`.
 - `PATCH /admin/requests/:id` — `{ "status": "APPROVED", "admin_note": "Ativação manual para demo" }` ou `REJECTED`. Aprovação revalida utilizador, estado atual da subscrição e atividade do plano dentro de transação.
-- `GET /admin/audit-logs` — histórico paginado, apenas ADMIN. Aceita `page`, `pageSize`, `search`, `action`, `outcome`, `role`, `from` e `to`; devolve eventos mais recentes primeiro e ações disponíveis para filtrar.
+- `GET /admin/audit-logs` — histórico paginado, apenas ADMIN. Aceita `page`, `pageSize`, `search`, `action`, `outcome`, `role` (`ADMIN`, `OWNER` ou `STAFF`), `from` e `to`; devolve eventos mais recentes primeiro e ações disponíveis para filtrar.
 
 A aprovação não comprova pagamento. Pedidos repetidos/resolvidos e pedidos feitos por um ADMIN para a sua própria conta são recusados.
 
-Pedidos `POST`, `PUT`, `PATCH` e `DELETE` são registados automaticamente, incluindo falhas, com ator, rota, alvo, resultado, IP e detalhes filtrados. Login e logout também entram no histórico. Senhas, tokens e códigos de confirmação são removidos. A gravação ocorre numa fila de background e não é aguardada pela resposta da API; operações de leitura `GET` não são registadas.
+Pedidos `POST`, `PUT`, `PATCH` e `DELETE` são registados automaticamente, incluindo falhas, com ator, rota, alvo, resultado, IP e detalhes filtrados. Login e logout também entram no histórico. A abertura de comprovativos de pedidos é registada; outras leituras `GET` não são. Senhas, tokens, emails em payloads, dados de pagamento, dados do cliente e detalhes de comprovativos são removidos dos detalhes do evento. A gravação ocorre numa fila de background e não é aguardada pela resposta da API.
 
 ## Menu público
 
-- `GET /public/menus/:slug` — sem token. Só devolve menus publicados de proprietários ativos; inclui categorias, produtos, contactos, imagens e moeda, sem email ou dados privados.
+- `GET /public/menus/:slug` — sem token. Só devolve menus publicados de proprietários ativos; inclui categorias, produtos, contactos, imagens, moeda, disponibilidade de entrega e instruções de transferência, sem email ou outros dados privados.
+- `POST /public/menus/:slug/orders` — `multipart/form-data`: `customer_name`, `customer_phone`, `fulfillment` (`PICKUP` ou `DELIVERY`), `delivery_address` quando aplicável, `items` como JSON `[{"id":1,"quantity":2}]` e `proof` em PDF/PNG/JPEG/WebP até 10 MB. O servidor verifica preços e disponibilidade, guarda o comprovativo em área privada e devolve um código aleatório curto e um token secreto de acompanhamento. A moeda é guardada como fotografia do momento do pedido.
+- `GET /public/orders/:token` — acompanha o pedido sem autenticação usando o token secreto; não expõe telefone, morada nem comprovativo.
+- `GET /orders?status=PENDING` — lista pedidos do restaurante para OWNER ou STAFF.
+- `GET /orders/:id/proof` — abre o comprovativo privado para OWNER/STAFF da empresa correspondente.
+- `PATCH /orders/:id/status` — `{ "status": "APPROVED" }`, `REJECTED` exige `rejection_reason`; valida as transições de estado no servidor.
+
+O código curto é uma referência para o balcão, não uma credencial. O token aleatório do link é a autorização para consultar o pedido. Os comprovativos nunca são servidos pela pasta pública `/uploads`.
 
 ## Erros principais
 

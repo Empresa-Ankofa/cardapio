@@ -3,6 +3,16 @@ import type { ApiError } from '../types'
 import { withMediaLoading, type UploadProgress } from './media-loading'
 
 const baseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api'
+export async function apiFile(path: string): Promise<Blob> {
+  const headers = new Headers()
+  if (session.token) headers.set('Authorization', `Bearer ${session.token}`)
+  const response = await fetch(`${baseUrl}${path}`, { headers })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw new ApiFailure(body ?? { statusCode: response.status, code: 'FILE_ERROR', message: 'Não foi possível abrir o ficheiro.' })
+  }
+  return response.blob()
+}
 export class ApiFailure extends Error {
   readonly payload: ApiError
   constructor(payload: ApiError) { super(payload.message); this.payload = payload }

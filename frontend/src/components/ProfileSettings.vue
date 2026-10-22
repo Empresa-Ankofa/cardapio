@@ -7,6 +7,8 @@ import { session } from '../services/session'
 
 const opened = ref(false)
 const companyName = ref('')
+const offersDelivery = ref(false)
+const paymentInstructions = ref('')
 const busy = ref(false)
 const currentPassword = ref('')
 const newPassword = ref('')
@@ -16,6 +18,8 @@ const revealNew = ref(false)
 const revealConfirm = ref(false)
 function open() {
   companyName.value = session.user?.company_name ?? session.user?.name ?? ''
+  offersDelivery.value = session.user?.offers_delivery ?? false
+  paymentInstructions.value = session.user?.payment_instructions ?? ''
   currentPassword.value = ''
   newPassword.value = ''
   confirmPassword.value = ''
@@ -25,11 +29,11 @@ defineExpose({ open })
 async function saveCompany() {
   busy.value = true
   try {
-    const result = await api<{ company_name: string }>('/auth/profile', {
-      method: 'PATCH', body: JSON.stringify({ company_name: companyName.value.trim() }),
+    const result = await api<{ company_name: string; offers_delivery: boolean; payment_instructions: string | null }>('/auth/profile', {
+      method: 'PATCH', body: JSON.stringify({ company_name: companyName.value.trim(), offers_delivery: offersDelivery.value, payment_instructions: paymentInstructions.value.trim() }),
     })
-    if (session.user) session.user.company_name = result.company_name
-    void feedback.success('Nome da empresa atualizado')
+    if (session.user) { session.user.company_name = result.company_name; session.user.offers_delivery = result.offers_delivery; session.user.payment_instructions = result.payment_instructions }
+    void feedback.success('Definições atualizadas')
   } catch (error) { void feedback.error('Não foi possível guardar', (error as Error).message) }
   finally { busy.value = false }
 }
@@ -77,12 +81,14 @@ async function uploadImage(event: Event, kind: 'profile' | 'logo') {
       <span class="kicker">IDENTIDADE DA CONTA</span><h2 id="profile-dialog-title">Perfil e empresa</h2>
       <form class="profile-form" @submit.prevent="saveCompany">
         <label v-if="session.user?.role === 'OWNER'">Nome da empresa ou restaurante<input v-model.trim="companyName" required minlength="2" maxlength="160" /></label>
+        <label v-if="session.user?.role === 'OWNER'" class="profile-delivery-toggle"><input v-model="offersDelivery" type="checkbox" /><span><b>Fazemos entregas</b><small>Permite que os clientes escolham entrega no pedido.</small></span></label>
+        <label v-if="session.user?.role === 'OWNER'">Dados para pagamento<textarea v-model.trim="paymentInstructions" rows="3" maxlength="500" placeholder="IBAN e titular, ou número de Transferência Express" /><small>Podes indicar IBAN, Transferência Express ou ambos. Estas instruções aparecem no checkout antes do comprovativo.</small></label>
         <div class="profile-image-grid">
           <div class="profile-image-card"><span class="profile-preview"><img v-if="session.user?.avatar_url" :src="session.user.avatar_url" alt="" /><span v-else>{{ session.user?.name?.slice(0, 1).toUpperCase() }}</span></span><b>Foto do perfil</b><label class="button small outline file-button">Escolher imagem<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" @change="uploadImage($event, 'profile')" /></label></div>
           <div v-if="session.user?.role === 'OWNER'" class="profile-image-card"><span class="profile-preview logo-preview"><img v-if="session.user.company_logo_url" :src="session.user.company_logo_url" alt="" /><ImagePlus v-else :size="20" /></span><b>Logótipo da empresa</b><label class="button small outline file-button">Escolher imagem<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" @change="uploadImage($event, 'logo')" /></label></div>
         </div>
         <p class="profile-hint">PNG, JPEG ou WebP · até 5 MB. O logótipo aparece nos cardápios públicos.</p>
-        <button v-if="session.user?.role === 'OWNER'" class="button primary full" :disabled="busy">{{ busy ? 'A guardar…' : 'Guardar nome da empresa' }}</button>
+        <button v-if="session.user?.role === 'OWNER'" class="button primary full" :disabled="busy">{{ busy ? 'A guardar…' : 'Guardar definições do restaurante' }}</button>
       </form>
       <form class="profile-form password-change-form" @submit.prevent="changePassword">
         <h3>Alterar palavra-passe</h3>

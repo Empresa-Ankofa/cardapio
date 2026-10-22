@@ -22,4 +22,8 @@ Para ativar vídeos de apresentação em menus já existentes, executa `add-menu
 
 Para ativar o histórico de atividades numa instalação existente, executa `add-audit-logs.sql` na base selecionada antes de atualizar a API. A inserção é feita em background; ações de escrita e autenticação são enfileiradas sem aguardar a gravação no pedido HTTP.
 
+Para ativar a equipa e os pedidos com comprovativo, faz uma cópia de segurança e executa `add-orders-and-staff.sql` uma única vez, depois de `schema.sql` e antes de atualizar a API. A migração acrescenta o papel STAFF, liga cada funcionário ao único dono da empresa, adiciona as definições de entrega e transferência e cria as tabelas de pedidos. Não voltes a executá-la numa base já migrada, pois os `ALTER TABLE` não são repetíveis. Se o histórico ainda não estiver ativo nessa instalação, executa também `add-audit-logs.sql` uma vez; pedidos e funcionários usam a mesma tabela de auditoria existente.
+
+Os convites de funcionário e a confirmação de inscrição dependem de SMTP configurado no backend. Os comprovativos dos pedidos são guardados em `backend/private-uploads`, fora da pasta pública `/uploads`; inclui essa pasta nas cópias de segurança e restringe o acesso ao servidor.
+
 Depois configura `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` e `DB_NAME` em `backend/.env`. A aplicação não executa migrations nem cria tabelas no arranque. O primeiro administrador é criado pela API a partir de `ADMIN_NAME`, `ADMIN_EMAIL` e `ADMIN_PASSWORD`; não existe credencial privilegiada no SQL.

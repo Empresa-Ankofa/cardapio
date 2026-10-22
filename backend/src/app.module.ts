@@ -8,9 +8,10 @@ import { AdminModule } from './admin/admin.module.js';
 import { AppController } from './app.controller.js';
 import { UploadsModule } from './uploads/uploads.module.js';
 import { AuditModule } from './audit/audit.module.js';
+import { OrdersModule } from './orders/orders.module.js';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, AuthModule, AuditModule, UploadsModule, MenusModule, PlansModule, AdminModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, AuthModule, AuditModule, UploadsModule, MenusModule, OrdersModule, PlansModule, AdminModule],
   controllers: [AppController],
 })
 export class AppModule {}

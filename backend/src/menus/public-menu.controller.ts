@@ -9,7 +9,8 @@ export class PublicMenuController {
   async get(@Param('slug') slug: string) {
     const [menu] = await this.db.rows(
           `SELECT m.name, m.slug, m.description, COALESCE(cp.company_name, u.name) AS company_name,
-           COALESCE(cp.logo_url, m.logo_url) AS logo_url, m.cover_url, m.video_url, m.phone, m.address, p.currency
+           COALESCE(cp.logo_url, m.logo_url) AS logo_url, m.cover_url, m.video_url, m.phone, m.address,
+           COALESCE(cp.offers_delivery, 0) AS offers_delivery, cp.payment_instructions, p.currency
        FROM menus m JOIN users u ON u.id = m.user_id
        LEFT JOIN company_profiles cp ON cp.user_id = u.id
        LEFT JOIN user_subscriptions s ON s.user_id = u.id AND s.status = 'ACTIVE'
@@ -18,7 +19,7 @@ export class PublicMenuController {
     if (!menu) throw new NotFoundException('Menu não encontrado.');
     const categories = await this.db.rows('SELECT id, name, description, sort_order FROM menu_categories WHERE menu_id = (SELECT id FROM menus WHERE slug = ?) ORDER BY sort_order, name', [slug]);
     const items = await this.db.rows(
-      `SELECT i.name, i.description, i.price, i.image_url, i.is_available, i.sort_order,
+      `SELECT i.id, i.name, i.description, i.price, i.image_url, i.is_available, i.sort_order,
        c.name AS category_name FROM menu_items i LEFT JOIN menu_categories c ON c.id = i.category_id
        WHERE i.menu_id = (SELECT id FROM menus WHERE slug = ?) ORDER BY i.sort_order, i.name`, [slug],
     );

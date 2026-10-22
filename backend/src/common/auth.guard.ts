@@ -14,9 +14,10 @@ export class AuthGuard implements CanActivate {
     try { payload = await this.jwt.verifyAsync<{ sub: number }>(token); }
     catch { throw new UnauthorizedException('Sessão inválida ou expirada.'); }
     const [user] = await this.db.rows(
-      `SELECT u.id, u.name, u.email, u.role, u.status, p.company_name,
-       p.logo_url AS company_logo_url, p.profile_image_url AS avatar_url
-       FROM users u LEFT JOIN company_profiles p ON p.user_id = u.id WHERE u.id = ? LIMIT 1`, [payload.sub],
+        `SELECT u.id, u.name, u.email, u.role, u.status, u.company_owner_id,
+        p.company_name, p.logo_url AS company_logo_url, p.profile_image_url AS avatar_url, p.offers_delivery, p.payment_instructions
+         FROM users u LEFT JOIN company_profiles p ON p.user_id = COALESCE(u.company_owner_id, u.id)
+         WHERE u.id = ? LIMIT 1`, [payload.sub],
     );
     if (!user || user.status !== 'ACTIVE') throw new UnauthorizedException('Conta indisponível.');
     request.user = user;

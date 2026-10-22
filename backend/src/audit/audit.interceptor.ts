@@ -44,10 +44,9 @@ export class AuditInterceptor implements NestInterceptor {
     const actor = request.user ?? resultUser ?? {};
     const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {};
     const params = request.params ?? {};
-    const entityId = params.id ?? params.menuId ?? resultData?.id ?? resultUser?.id ?? null;
+    const entityId = params.id ?? params.menuId ?? resultData?.id ?? resultData?.code ?? resultUser?.id ?? null;
     const details: Record<string, unknown> = { input: body };
     if (request.file) details.file = {
-      name: request.file.originalname,
       type: request.file.mimetype,
       size: request.file.size,
     };
@@ -83,6 +82,8 @@ export class AuditInterceptor implements NestInterceptor {
   }
 
   private entityType(route: string) {
+      if (route.includes('/orders')) return 'order';
+      if (route.includes('/auth/staff')) return 'user';
     if (route.startsWith('/uploads/')) return 'upload';
     if (route.includes('/categories')) return 'category';
     if (route.includes('/items')) return 'item';

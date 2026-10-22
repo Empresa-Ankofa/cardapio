@@ -19,7 +19,7 @@ export interface AuditEvent {
   createdAt: Date;
 }
 
-const sensitiveKey = /password|passphrase|token|secret|authorization|cookie|verification.?code|reset.?code/i;
+const sensitiveKey = /password|passphrase|token|secret|authorization|cookie|verification.?code|reset.?code|email|phone|address|iban|payment|proof|receipt|customer|items|rejection.?reason/i;
 
 export function sanitizeAuditDetails(value: unknown, depth = 0): unknown {
   if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') return value ?? null;

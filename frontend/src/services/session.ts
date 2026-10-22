@@ -9,7 +9,7 @@ function readStoredSession() {
 		const stored = localStorage.getItem(storageKey)
 		if (!stored) return { token: null, user: null }
 		const value = JSON.parse(stored) as { token?: unknown; user?: User }
-		if (typeof value.token !== 'string' || !value.user?.id || !['OWNER', 'ADMIN'].includes(value.user.role)) return { token: null, user: null }
+		if (typeof value.token !== 'string' || !value.user?.id || !['OWNER', 'STAFF', 'ADMIN'].includes(value.user.role)) return { token: null, user: null }
 		return { token: value.token, user: value.user }
 	} catch { return { token: null, user: null } }
 }
@@ -49,7 +49,7 @@ export async function restoreSession() {
 		if (!response.ok) return
 		const body = await response.json()
 		const user = body?.data as User | undefined
-		if (!user?.id || !['OWNER', 'ADMIN'].includes(user.role)) { endSession(); return }
+		if (!user?.id || !['OWNER', 'STAFF', 'ADMIN'].includes(user.role)) { endSession(); return }
 		session.user = user
 	} catch {
 		// Mantém a sessão em cache quando a API está temporariamente indisponível.

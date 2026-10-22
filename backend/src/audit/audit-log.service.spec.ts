@@ -9,6 +9,13 @@ describe('sanitizeAuditDetails', () => {
       name: 'Menu', nested: { status: 'ACTIVE' },
     });
   });
+
+  it('removes customer and payment details from audit payloads', () => {
+    expect(sanitizeAuditDetails({ input: {
+      customer_name: 'Ana', customer_phone: '923000000', delivery_address: 'Rua 1',
+      payment_instructions: 'IBAN AO06...', items: '[{"id":1}]', status: 'PENDING',
+    } })).toEqual({ input: { status: 'PENDING' } });
+  });
 });
 
 describe('AuditLogService', () => {

@@ -49,7 +49,7 @@ async function submit() {
     if (!result.user || !result.accessToken) throw new Error('Resposta de autenticação inválida.')
     beginSession(result.accessToken, result.user)
     void feedback.success('Sessão iniciada', `Bem-vindo de volta, ${result.user.name.split(' ')[0]}.`)
-    const destination = typeof route.query.next === 'string' ? route.query.next : result.user.role === 'ADMIN' ? '/admin' : '/app'
+    const destination = typeof route.query.next === 'string' ? route.query.next : result.user.role === 'ADMIN' ? '/admin' : result.user.role === 'STAFF' ? '/app/orders' : '/app'
     await router.push(destination)
   } catch (err) { error.value = err instanceof ApiFailure ? err.message : 'Não foi possível contactar o servidor.' }
   finally { busy.value = false }

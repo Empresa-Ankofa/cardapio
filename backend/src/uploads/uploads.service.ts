@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +17,11 @@ export function videoExtension(buffer: Buffer) {
   if (buffer.length >= 12 && buffer.toString('ascii', 4, 8) === 'ftyp') return 'mp4';
   if (buffer.length >= 4 && buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return 'webm';
   throw new BadRequestException('O ficheiro não parece ser um vídeo MP4 ou WebM válido.');
+}
+
+export function proofExtension(buffer: Buffer) {
+  if (buffer.length >= 5 && buffer.toString('ascii', 0, 5) === '%PDF-') return 'pdf';
+  return imageExtension(buffer);
 }
 
 export function isStoredMenuImageUrl(url: string, publicBase: string, companyId: number, menuId: number) {
@@ -42,6 +47,7 @@ export function isStoredMenuVideoUrl(url: string, publicBase: string, companyId:
 @Injectable()
 export class UploadsService {
   readonly root = resolve(__dirname, '../../uploads');
+  private readonly privateRoot = resolve(__dirname, '../../private-uploads');
   private readonly publicBase: string;
 
   constructor(config: ConfigService) {
@@ -63,6 +69,31 @@ export class UploadsService {
 
   saveProfileImage(userId: number, file: Express.Multer.File) {
     return this.save(file, ['users', String(userId), 'profile'], 'image');
+  }
+
+  async saveOrderProof(ownerId: number, file: Express.Multer.File) {
+    if (!file?.buffer?.length) throw new BadRequestException('Anexa o comprovativo da transferência.');
+    if (file.size > 10 * 1024 * 1024) throw new BadRequestException('O comprovativo não pode exceder 10 MB.');
+    const extension = proofExtension(file.buffer);
+    const filename = `${randomUUID()}.${extension}`;
+    const directory = resolve(this.privateRoot, 'orders', String(ownerId));
+    const destination = resolve(directory, filename);
+    if (!destination.startsWith(`${this.privateRoot}${sep}`)) throw new BadRequestException('Destino de ficheiro inválido.');
+    await mkdir(directory, { recursive: true });
+    await writeFile(destination, file.buffer, { flag: 'wx' });
+    return `orders/${ownerId}/${filename}`;
+  }
+
+  async readOrderProof(relativePath: string) {
+    const destination = resolve(this.privateRoot, relativePath);
+    if (!destination.startsWith(`${this.privateRoot}${sep}`)) throw new BadRequestException('Ficheiro inválido.');
+    return readFile(destination);
+  }
+
+  async removeOrderProof(relativePath: string) {
+    const destination = resolve(this.privateRoot, relativePath);
+    if (!destination.startsWith(`${this.privateRoot}${sep}`)) return;
+    await rm(destination, { force: true });
   }
 
   isMenuImageUrl(url: string, companyId: number, menuId: number) {
