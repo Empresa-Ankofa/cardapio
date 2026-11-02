@@ -16,7 +16,7 @@ export class AuthGuard implements CanActivate {
     const [user] = await this.db.rows(
         `SELECT u.id, u.name, u.email, u.role, u.status, u.company_owner_id, u.admin_permissions,
         u.can_view_dashboard, u.can_manage_menus, u.can_manage_orders, u.can_view_reports,
-        p.company_name, p.logo_url AS company_logo_url, p.profile_image_url AS avatar_url, p.offers_delivery, p.accepts_cash, p.payment_instructions
+        p.company_name, p.logo_url AS company_logo_url, p.profile_image_url AS avatar_url, p.offers_delivery, p.accepts_cash, p.accepts_postpaid, p.payment_instructions
          FROM users u LEFT JOIN company_profiles p ON p.user_id = COALESCE(u.company_owner_id, u.id)
          WHERE u.id = ? LIMIT 1`, [payload.sub],
     );
@@ -37,6 +37,7 @@ export class AuthGuard implements CanActivate {
       can_manage_orders: Boolean(user.can_manage_orders),
       can_view_reports: Boolean(user.can_view_reports),
       accepts_cash: Boolean(user.accepts_cash),
+      accepts_postpaid: Boolean(user.accepts_postpaid),
     };
     return true;
   }

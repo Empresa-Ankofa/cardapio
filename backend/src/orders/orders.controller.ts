@@ -1,4 +1,4 @@
-import { BadRequestException, Body, CanActivate, Controller, ExecutionContext, Get, HttpException, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, Req, Res, UnauthorizedException, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, CanActivate, ConflictException, Controller, ExecutionContext, Get, HttpException, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, Req, Res, UnauthorizedException, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
@@ -23,11 +23,16 @@ const proofUpload = FileInterceptor('proof', {
 class CreateOrderDto {
   @IsString() @MinLength(2) @MaxLength(120) customer_name!: string;
   @IsString() @MinLength(5) @MaxLength(40) customer_phone!: string;
-  @IsString() @IsIn(['PICKUP', 'DELIVERY']) fulfillment!: string;
-  @IsString() @IsIn(['TRANSFER', 'CASH']) payment_type!: 'TRANSFER' | 'CASH';
+  @IsString() @IsIn(['PICKUP', 'DELIVERY', 'DINE_IN']) fulfillment!: string;
+  @IsString() @IsIn(['TRANSFER', 'CASH', 'POSTPAID']) payment_type!: 'TRANSFER' | 'CASH' | 'POSTPAID';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) payment_method_id?: number;
   @IsOptional() @IsString() @MaxLength(500) delivery_address?: string;
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(30) table_reference?: string;
   @IsString() items!: string;
+}
+
+class MarkPaymentDto {
+  @IsString() @IsIn(['CASH', 'CARD', 'TRANSFER', 'OTHER']) method!: 'CASH' | 'CARD' | 'TRANSFER' | 'OTHER';
 }
 
 class UpdateOrderDto {
@@ -68,8 +73,13 @@ export class OrdersController {
     @UploadedFile() proof: Express.Multer.File,
   ) {
     const isTransfer = input.payment_type === 'TRANSFER';
+    const isPostpaid = input.payment_type === 'POSTPAID';
+    const isDineIn = input.fulfillment === 'DINE_IN';
     if (isTransfer && (!proof || !input.payment_method_id)) throw new BadRequestException('Escolhe o método de transferência e anexa o comprovativo.');
     if (!isTransfer && proof) throw new BadRequestException('Não anexes comprovativo para pagamento em dinheiro.');
+    if (isDineIn !== isPostpaid) throw new BadRequestException('Pedidos no restaurante usam pagamento pós-pago; os outros pedidos usam transferência ou dinheiro na entrega/levantamento.');
+    if (isDineIn && !input.table_reference?.trim()) throw new BadRequestException('Indica a mesa.');
+    if (!isDineIn && input.table_reference?.trim()) throw new BadRequestException('A mesa só deve ser indicada para consumo no restaurante.');
     let requestedItems: RequestedItem[];
     try { requestedItems = JSON.parse(input.items); } catch { throw new BadRequestException('A lista de produtos é inválida.'); }
     if (!Array.isArray(requestedItems) || requestedItems.length < 1 || requestedItems.length > 30) {
@@ -97,7 +107,7 @@ export class OrdersController {
         try {
           order = await this.db.transaction(async (connection) => {
             const [menus] = await connection.execute<any[]>(
-              `SELECT m.id, m.name, m.user_id, cp.company_name, cp.offers_delivery, cp.accepts_cash, p.currency
+              `SELECT m.id, m.name, m.user_id, cp.company_name, cp.offers_delivery, cp.accepts_cash, cp.accepts_postpaid, p.currency
                FROM menus m JOIN users u ON u.id = m.user_id
                LEFT JOIN company_profiles cp ON cp.user_id = u.id
                LEFT JOIN user_subscriptions s ON s.user_id = u.id AND s.status = 'ACTIVE'
@@ -108,6 +118,7 @@ export class OrdersController {
             if (!menu || Number(menu.user_id) !== ownerId) throw new BadRequestException('Este menu já não está disponível.');
             if (input.fulfillment === 'DELIVERY' && !menu.offers_delivery) throw new BadRequestException('Este restaurante não disponibiliza entrega.');
             if (input.fulfillment === 'DELIVERY' && !input.delivery_address?.trim()) throw new BadRequestException('Indica a morada para entrega.');
+            if (isDineIn && !menu.accepts_postpaid) throw new BadRequestException('Este restaurante não aceita pedidos pós-pagos.');
             let paymentMethodId: number | null = null;
             let paymentMethodLabel: string;
             if (isTransfer) {
@@ -120,8 +131,9 @@ export class OrdersController {
               paymentMethodId = Number(paymentMethod.id);
               paymentMethodLabel = String(paymentMethod.label);
             } else {
-              if (!menu.accepts_cash) throw new BadRequestException('Este restaurante não aceita pagamento em dinheiro.');
-              paymentMethodLabel = input.fulfillment === 'DELIVERY' ? 'Dinheiro na entrega' : 'Dinheiro no levantamento';
+              if (!isPostpaid && !menu.accepts_cash) throw new BadRequestException('Este restaurante não aceita pagamento em dinheiro.');
+              paymentMethodLabel = isPostpaid ? 'Pós-pago no restaurante'
+                : input.fulfillment === 'DELIVERY' ? 'Dinheiro na entrega' : 'Dinheiro no levantamento';
             }
 
             const ids = [...quantities.keys()];
@@ -139,12 +151,12 @@ export class OrdersController {
             const code = this.createOrderCode();
             const [created] = await connection.execute<any>(
               `INSERT INTO orders (menu_id, menu_name, company_owner_id, order_code, tracking_token_hash,
-               customer_name, customer_phone, fulfillment, delivery_address, total, currency,
+               customer_name, customer_phone, fulfillment, delivery_address, table_reference, total, currency,
                payment_type, payment_method_id, payment_method_label, proof_path)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [menu.id, menu.name, ownerId, code, tokenHash, input.customer_name.trim(), input.customer_phone.trim(),
                 input.fulfillment, input.fulfillment === 'DELIVERY' ? input.delivery_address!.trim() : null,
-                (totalCents / 100).toFixed(2), menu.currency ?? 'AOA', input.payment_type, paymentMethodId, paymentMethodLabel, proofPath],
+                isDineIn ? input.table_reference!.trim() : null, (totalCents / 100).toFixed(2), menu.currency ?? 'AOA', input.payment_type, paymentMethodId, paymentMethodLabel, proofPath],
             );
             for (const item of snapshots) {
               await connection.execute(
@@ -174,7 +186,8 @@ export class OrdersController {
     if (!/^[a-f0-9]{64}$/i.test(token)) throw new BadRequestException('Link de acompanhamento inválido.');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const [order] = await this.db.rows(
-      `SELECT o.order_code, o.menu_name, o.fulfillment, o.payment_type, o.total, o.currency, o.payment_method_label, o.status,
+      `SELECT o.order_code, o.menu_name, o.fulfillment, o.table_reference, o.payment_type, o.payment_status,
+       o.paid_method, o.paid_at, o.total, o.currency, o.payment_method_label, o.status,
        o.rejection_reason, o.created_at, o.updated_at, cp.company_name
        FROM orders o LEFT JOIN company_profiles cp ON cp.user_id = o.company_owner_id
        WHERE o.tracking_token_hash = ? LIMIT 1`, [tokenHash],
@@ -189,18 +202,31 @@ export class OrdersController {
 
   @Get('orders')
   @UseGuards(AuthGuard)
-  async listOrders(@Req() request: UserRequest, @Query('status') status?: string) {
+  async listOrders(
+    @Req() request: UserRequest,
+    @Query('status') status?: string,
+    @Query('payment_status') paymentStatus?: string,
+  ) {
     const ownerId = this.requireOrderAccess(request);
     const allowed = ['PENDING', 'APPROVED', 'REJECTED', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED'];
     if (status && !allowed.includes(status)) throw new BadRequestException('Filtro de estado inválido.');
+    if (paymentStatus && !['UNPAID', 'PAID'].includes(paymentStatus)) throw new BadRequestException('Filtro de pagamento inválido.');
+    const conditions = ['orders.company_owner_id = ?'];
+    const values: (number | string)[] = [ownerId];
+    if (status) { conditions.push('orders.status = ?'); values.push(status); }
+    if (paymentStatus) { conditions.push('orders.payment_status = ?'); values.push(paymentStatus); }
     const data = await this.db.rows(
-      `SELECT id, order_code, menu_name, customer_name, customer_phone, fulfillment, delivery_address, payment_type, payment_method_label,
+      `SELECT orders.id, orders.order_code, orders.menu_name, orders.customer_name, orders.customer_phone,
+        orders.fulfillment, orders.delivery_address, orders.table_reference, orders.payment_type,
+        orders.payment_status, orders.paid_method, orders.paid_at, orders.payment_method_label,
+        paid_user.name AS paid_by_name,
         total, currency, status, rejection_reason, created_at, updated_at,
         (proof_path IS NOT NULL) AS has_proof,
         (SELECT GROUP_CONCAT(CONCAT(oi.quantity, ' x ', oi.item_name) ORDER BY oi.id SEPARATOR ', ')
          FROM order_items oi WHERE oi.order_id = orders.id) AS items_summary
-        FROM orders WHERE company_owner_id = ? ${status ? 'AND status = ?' : ''} ORDER BY created_at DESC LIMIT 200`,
-      status ? [ownerId, status] : [ownerId],
+        FROM orders LEFT JOIN users paid_user ON paid_user.id = orders.paid_by
+        WHERE ${conditions.join(' AND ')} ORDER BY orders.created_at DESC LIMIT 200`,
+      values,
     );
     return { data };
   }
@@ -244,17 +270,47 @@ export class OrdersController {
     };
     await this.db.transaction(async (connection) => {
       const [rows] = await connection.execute<any[]>(
-        'SELECT id, status FROM orders WHERE id = ? AND company_owner_id = ? FOR UPDATE', [id, ownerId],
+        'SELECT id, status, payment_type FROM orders WHERE id = ? AND company_owner_id = ? FOR UPDATE', [id, ownerId],
       );
       const order = rows[0];
       if (!order) throw new BadRequestException('Pedido não encontrado.');
       if (!transitions[order.status]?.includes(input.status)) throw new BadRequestException('Esta alteração de estado não é permitida.');
-      await connection.execute(
-        `UPDATE orders SET status = ?, rejection_reason = ?, reviewed_by = ? WHERE id = ?`,
-        [input.status, input.status === 'REJECTED' ? input.rejection_reason!.trim() : null, request.user.id, id],
-      );
+      if (input.status === 'APPROVED' && order.payment_type === 'TRANSFER') {
+        await connection.execute(
+          `UPDATE orders SET status = ?, rejection_reason = NULL, reviewed_by = ?,
+           payment_status = 'PAID', paid_method = 'TRANSFER', paid_by = ?, paid_at = NOW() WHERE id = ?`,
+          [input.status, request.user.id, request.user.id, id],
+        );
+      } else {
+        await connection.execute(
+          `UPDATE orders SET status = ?, rejection_reason = ?, reviewed_by = ? WHERE id = ?`,
+          [input.status, input.status === 'REJECTED' ? input.rejection_reason!.trim() : null, request.user.id, id],
+        );
+      }
     });
     return { data: { message: 'Estado do pedido atualizado.' } };
+  }
+
+  @Patch('orders/:id/payment')
+  @UseGuards(AuthGuard)
+  async markPaymentReceived(@Param('id', ParseIntPipe) id: number, @Body() input: MarkPaymentDto, @Req() request: UserRequest) {
+    const ownerId = this.requireOrderAccess(request);
+    await this.db.transaction(async (connection) => {
+      const [rows] = await connection.execute<any[]>(
+        'SELECT id, status, payment_status FROM orders WHERE id = ? AND company_owner_id = ? FOR UPDATE', [id, ownerId],
+      );
+      const order = rows[0];
+      if (!order) throw new BadRequestException('Pedido não encontrado.');
+      if (['PENDING', 'REJECTED', 'CANCELLED'].includes(String(order.status))) {
+        throw new BadRequestException('Confirma o pedido antes de registar o pagamento.');
+      }
+      if (order.payment_status === 'PAID') throw new ConflictException('Este pedido já está marcado como pago.');
+      await connection.execute(
+        `UPDATE orders SET payment_status = 'PAID', paid_method = ?, paid_by = ?, paid_at = NOW() WHERE id = ?`,
+        [input.method, request.user.id, id],
+      );
+    });
+    return { data: { message: 'Pagamento registado.' } };
   }
 
   private requireOrderAccess(request: UserRequest) {

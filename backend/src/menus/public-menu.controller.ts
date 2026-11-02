@@ -11,6 +11,7 @@ export class PublicMenuController {
           `SELECT m.name, m.slug, m.description, COALESCE(cp.company_name, u.name) AS company_name,
            COALESCE(cp.logo_url, m.logo_url) AS logo_url, m.cover_url, m.video_url, m.phone, m.address,
            COALESCE(cp.offers_delivery, 0) AS offers_delivery, COALESCE(cp.accepts_cash, 0) AS accepts_cash,
+           COALESCE(cp.accepts_postpaid, 0) AS accepts_postpaid,
            cp.payment_instructions, p.currency
        FROM menus m JOIN users u ON u.id = m.user_id
        LEFT JOIN company_profiles cp ON cp.user_id = u.id

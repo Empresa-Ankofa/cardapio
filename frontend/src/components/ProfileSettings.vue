@@ -11,6 +11,7 @@ const activeProfileSection = ref<'restaurant' | 'payments' | 'security'>('restau
 const companyName = ref('')
 const offersDelivery = ref(false)
 const acceptsCash = ref(false)
+const acceptsPostpaid = ref(false)
 const paymentMethods = ref<PaymentMethod[]>([])
 const paymentLoading = ref(false)
 const paymentError = ref('')
@@ -26,6 +27,7 @@ function open() {
   companyName.value = session.user?.company_name ?? session.user?.name ?? ''
   offersDelivery.value = session.user?.offers_delivery ?? false
   acceptsCash.value = session.user?.accepts_cash ?? false
+  acceptsPostpaid.value = session.user?.accepts_postpaid ?? false
   paymentMethods.value = []
   paymentError.value = ''
   currentPassword.value = ''
@@ -56,17 +58,18 @@ async function saveCompany() {
   if (paymentLoading.value || paymentError.value) return
   busy.value = true
   try {
-    const result = await api<{ company_name: string; offers_delivery: boolean; accepts_cash: boolean }>('/auth/profile', {
+    const result = await api<{ company_name: string; offers_delivery: boolean; accepts_cash: boolean; accepts_postpaid: boolean }>('/auth/profile', {
       method: 'PATCH', body: JSON.stringify({
         company_name: companyName.value.trim(),
         offers_delivery: offersDelivery.value,
         accepts_cash: acceptsCash.value,
+        accepts_postpaid: acceptsPostpaid.value,
         payment_methods: paymentMethods.value.map(({ method_type, label, value, account_holder }) => ({
           method_type, label: label.trim(), value: value.trim(), account_holder: method_type === 'IBAN' ? account_holder?.trim() : undefined,
         })),
       }),
     })
-    if (session.user) { session.user.company_name = result.company_name; session.user.offers_delivery = result.offers_delivery; session.user.accepts_cash = result.accepts_cash }
+    if (session.user) { session.user.company_name = result.company_name; session.user.offers_delivery = result.offers_delivery; session.user.accepts_cash = result.accepts_cash; session.user.accepts_postpaid = result.accepts_postpaid }
     void feedback.success('Definições atualizadas')
   } catch (error) { void feedback.error('Não foi possível guardar', (error as Error).message) }
   finally { busy.value = false }
@@ -118,6 +121,7 @@ async function uploadImage(event: Event, kind: 'profile' | 'logo') {
         <label v-if="session.user?.role === 'OWNER'">Nome da empresa ou restaurante<input v-model.trim="companyName" required minlength="2" maxlength="160" /></label>
         <label v-if="session.user?.role === 'OWNER'" class="profile-delivery-toggle"><input v-model="offersDelivery" type="checkbox" /><span><b>Fazemos entregas</b><small>Permite que os clientes escolham entrega no pedido.</small></span></label>
         <label v-if="session.user?.role === 'OWNER'" class="profile-delivery-toggle"><input v-model="acceptsCash" type="checkbox" /><span><b>Aceitamos pagamento em dinheiro</b><small>O cliente paga quando receber ou levantar o pedido.</small></span></label>
+        <label v-if="session.user?.role === 'OWNER'" class="profile-delivery-toggle"><input v-model="acceptsPostpaid" type="checkbox" /><span><b>Aceitamos pedidos para consumir no restaurante</b><small>O cliente informa a mesa e paga depois de consumir.</small></span></label>
         <div v-if="session.user?.role === 'OWNER'" class="payment-method-editor"><div class="payment-method-heading"><span><b>Métodos de pagamento</b><small>O cliente escolhe um método no checkout.</small></span><button type="button" class="button small outline" :disabled="paymentLoading || busy || paymentMethods.length >= 10" @click="addPaymentMethod"><Plus :size="15" /> Adicionar</button></div><p v-if="paymentLoading" class="loading-state">A carregar métodos…</p><p v-if="paymentError" class="form-error" role="alert">{{ paymentError }}</p><p v-if="!paymentLoading && !paymentError && !paymentMethods.length" class="payment-method-empty">Ainda não há métodos. Adiciona IBAN, Transferência Express ou outro método.</p><article v-for="(method, index) in paymentMethods" :key="method.key" class="payment-method-row" :class="{ 'payment-method-iban': method.method_type === 'IBAN' }"><label>Tipo<select :value="method.method_type" :disabled="busy || paymentLoading" @change="setPaymentMethodType(method, ($event.target as HTMLSelectElement).value as PaymentMethodType)"><option value="IBAN">IBAN</option><option value="EXPRESS">Transferência Express</option><option value="OTHER">Outro</option></select></label><label>{{ method.method_type === 'IBAN' ? 'Nome/descrição' : 'Nome do método' }}<input v-model.trim="method.label" required minlength="2" maxlength="120" :disabled="busy || paymentLoading" :placeholder="method.method_type === 'IBAN' ? 'IBAN BFA' : method.method_type === 'EXPRESS' ? 'Transferência Express' : 'PayPal, AirTM, IBAN BFA…'" /></label><label>{{ method.method_type === 'IBAN' ? 'IBAN' : method.method_type === 'EXPRESS' ? 'Número Express' : 'Conta, email ou identificador' }}<input v-model.trim="method.value" required minlength="2" maxlength="500" :disabled="busy || paymentLoading" :placeholder="method.method_type === 'IBAN' ? 'AO06…' : method.method_type === 'EXPRESS' ? '+244…' : 'dsds@gmail.com'" /></label><label v-if="method.method_type === 'IBAN'">Titular da conta<input v-model.trim="method.account_holder" required minlength="2" maxlength="120" :disabled="busy || paymentLoading" placeholder="Nome do titular do IBAN" /></label><button type="button" class="icon-button danger-hover payment-method-remove" :disabled="busy || paymentLoading" :aria-label="`Remover método ${method.label || index + 1}`" title="Remover método" @click="removePaymentMethod(index)"><Trash2 :size="16" /></button></article></div>
         <div class="profile-image-grid">
           <div class="profile-image-card"><span class="profile-preview"><img v-if="session.user?.avatar_url" :src="session.user.avatar_url" alt="" /><span v-else>{{ session.user?.name?.slice(0, 1).toUpperCase() }}</span></span><b>Foto do perfil</b><label class="button small outline file-button">Escolher imagem<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" @change="uploadImage($event, 'profile')" /></label></div>

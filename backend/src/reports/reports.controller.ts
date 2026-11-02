@@ -7,8 +7,6 @@ type UserRequest = Request & {
   user: { id: number; role: string; company_owner_id?: number | null; can_view_reports?: boolean };
 };
 
-const acceptedStatuses = ['APPROVED', 'PREPARING', 'READY', 'COMPLETED'];
-
 @Controller('reports')
 @UseGuards(AuthGuard)
 export class ReportsController {
@@ -29,16 +27,16 @@ export class ReportsController {
     const interval = periodInput === 'year' ? 'YEAR' : periodInput === 'month' ? 'MONTH' : 'DAY';
     const bucketFormat = periodInput === 'year' ? '%Y-%m' : periodInput === 'month' ? '%Y-%m-%d' : '%H:00';
 
-    const [rows, series, topItems] = await Promise.all([
+    const [rows, series, topItems, paymentBreakdown] = await Promise.all([
       this.db.rows(
-        `SELECT status, currency, COUNT(*) AS order_count, COALESCE(SUM(total), 0) AS total
+        `SELECT status, payment_status, currency, COUNT(*) AS order_count, COALESCE(SUM(total), 0) AS total
          FROM orders WHERE company_owner_id = ? AND created_at >= ?
-         AND created_at < DATE_ADD(?, INTERVAL 1 ${interval}) GROUP BY status, currency`,
+         AND created_at < DATE_ADD(?, INTERVAL 1 ${interval}) GROUP BY status, payment_status, currency`,
         [ownerId, startDate, startDate],
       ),
       this.db.rows(
         `SELECT DATE_FORMAT(created_at, '${bucketFormat}') AS bucket, currency, COUNT(*) AS order_count,
-         COALESCE(SUM(CASE WHEN status IN ('APPROVED', 'PREPARING', 'READY', 'COMPLETED') THEN total ELSE 0 END), 0) AS revenue
+         COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN total ELSE 0 END), 0) AS revenue
          FROM orders WHERE company_owner_id = ? AND created_at >= ?
          AND created_at < DATE_ADD(?, INTERVAL 1 ${interval}) GROUP BY bucket, currency ORDER BY bucket`,
         [ownerId, startDate, startDate],
@@ -46,9 +44,16 @@ export class ReportsController {
       this.db.rows(
         `SELECT oi.item_name, SUM(oi.quantity) AS quantity, SUM(oi.line_total) AS total, o.currency
          FROM orders o JOIN order_items oi ON oi.order_id = o.id
-         WHERE o.company_owner_id = ? AND o.status IN ('APPROVED', 'PREPARING', 'READY', 'COMPLETED')
+         WHERE o.company_owner_id = ? AND o.payment_status = 'PAID'
          AND o.created_at >= ? AND o.created_at < DATE_ADD(?, INTERVAL 1 ${interval})
          GROUP BY oi.item_name, o.currency ORDER BY quantity DESC, total DESC LIMIT 10`,
+        [ownerId, startDate, startDate],
+      ),
+      this.db.rows(
+        `SELECT payment_type, paid_method, currency, COUNT(*) AS order_count, COALESCE(SUM(total), 0) AS total
+         FROM orders WHERE company_owner_id = ? AND payment_status = 'PAID' AND created_at >= ?
+         AND created_at < DATE_ADD(?, INTERVAL 1 ${interval})
+         GROUP BY payment_type, paid_method, currency ORDER BY payment_type, paid_method, currency`,
         [ownerId, startDate, startDate],
       ),
     ]);
@@ -60,7 +65,7 @@ export class ReportsController {
       const count = Number(row.order_count);
       statusCounts[row.status] = (statusCounts[row.status] ?? 0) + count;
       ordersTotal += count;
-      if (acceptedStatuses.includes(String(row.status))) {
+      if (row.payment_status === 'PAID') {
         revenueByCurrency[row.currency] = (revenueByCurrency[row.currency] ?? 0) + Number(row.total);
       }
     }
@@ -72,6 +77,7 @@ export class ReportsController {
       summary: { orders_total: ordersTotal, status_counts: statusCounts, revenue_by_currency: revenueByCurrency },
       series,
       top_items: topItems,
+      payment_breakdown: paymentBreakdown,
     } };
   }
 

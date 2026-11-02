@@ -33,3 +33,29 @@ describe('ReportsController staff activity', () => {
     expect(db.rows.mock.calls[1][1]).toEqual([4, '2026-10-22', '2026-10-22']);
   });
 });
+
+describe('ReportsController paid revenue', () => {
+  it('counts only paid orders and returns actual payment methods by order type', async () => {
+    const db = { rows: vi.fn()
+      .mockResolvedValueOnce([
+        { status: 'APPROVED', payment_status: 'UNPAID', currency: 'AOA', order_count: 1, total: '100.00' },
+        { status: 'PREPARING', payment_status: 'PAID', currency: 'AOA', order_count: 1, total: '250.00' },
+      ])
+      .mockResolvedValueOnce([{ bucket: '10:00', currency: 'AOA', order_count: 2, revenue: '250.00' }])
+      .mockResolvedValueOnce([{ item_name: 'Funge', quantity: 1, total: '250.00', currency: 'AOA' }])
+      .mockResolvedValueOnce([{ payment_type: 'POSTPAID', paid_method: 'CARD', currency: 'AOA', order_count: 1, total: '250.00' }]) };
+    const controller = new ReportsController(db as unknown as DatabaseService);
+
+    const response = await controller.report(
+      { user: { id: 4, role: 'OWNER' } } as never,
+      'day', '2026-11-02',
+    );
+
+    expect(response.data.summary.revenue_by_currency).toEqual({ AOA: 250 });
+    expect(response.data.payment_breakdown).toEqual([
+      { payment_type: 'POSTPAID', paid_method: 'CARD', currency: 'AOA', order_count: 1, total: '250.00' },
+    ]);
+    expect(db.rows.mock.calls[1][0]).toContain("payment_status = 'PAID'");
+    expect(db.rows.mock.calls[2][0]).toContain("o.payment_status = 'PAID'");
+  });
+});

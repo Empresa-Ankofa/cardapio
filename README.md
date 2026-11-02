@@ -8,7 +8,7 @@ SaaS de demonstração para criar, gerir e publicar cardápios digitais com URL 
 - Recuperação de palavra-passe por email SMTP com token de uso único e validade de 20 minutos.
 - Subscrição Free automática e limite de 3 menus aplicado numa transação MySQL.
 - Criação, edição, publicação e remoção de menus; gestão de categorias e produtos.
-- Pagamento por transferência com comprovativo ou em dinheiro na entrega/levantamento, conforme configuração do restaurante.
+- Pagamento por transferência com comprovativo, dinheiro na entrega/levantamento ou pós-pago no restaurante; relatórios contam apenas valores recebidos.
 - Identidade pública da empresa (nome e logótipo) separada do nome de cada cardápio.
 - Upload de capa, imagens de produtos, logótipo comercial e foto de perfil, isolados por IDs de empresa/menu.
 - Página pública mobile-first e QR Code gerado localmente, copiável, descarregável e imprimível.
