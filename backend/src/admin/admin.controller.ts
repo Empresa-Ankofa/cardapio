@@ -3,6 +3,7 @@ import { IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsOptional, IsString, Matche
 import bcrypt from 'bcryptjs';
 import type { Request, Response } from 'express';
 import { AdminGuard, AuthGuard } from '../common/auth.guard.js';
+import { generateInitialPassword } from '../common/initial-password.js';
 import { DatabaseService } from '../database/database.service.js';
 import { UploadsService } from '../uploads/uploads.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -35,7 +36,6 @@ class CreateOwnerDto {
   @IsString() @MinLength(2) @MaxLength(120) name!: string;
   @IsString() @MinLength(2) @MaxLength(160) company_name!: string;
   @IsEmail() @MaxLength(190) email!: string;
-  @IsString() @MinLength(4) @MaxLength(100) password!: string;
 }
 
 @Controller('admin')
@@ -71,7 +71,8 @@ export class AdminController {
     const email = input.email.toLowerCase().trim();
     const name = input.name.trim();
     const companyName = input.company_name.trim();
-    const passwordHash = await bcrypt.hash(input.password, 12);
+    const initialPassword = generateInitialPassword();
+    const passwordHash = await bcrypt.hash(initialPassword, 12);
     try {
       const id = await this.db.transaction(async (connection) => {
         const [plans] = await connection.execute<any[]>(
@@ -87,7 +88,7 @@ export class AdminController {
         await connection.execute('INSERT INTO company_profiles (user_id, company_name) VALUES (?, ?)', [userId, companyName]);
         return userId;
       });
-      return { data: { id, name, email, company_name: companyName, role: 'OWNER', status: 'ACTIVE' } };
+      return { data: { id, name, email, company_name: companyName, role: 'OWNER', status: 'ACTIVE', initial_password: initialPassword } };
     } catch (error: any) {
       if (error?.code === 'ER_DUP_ENTRY') throw new ConflictException('Este email já está associado a uma conta.');
       throw error;

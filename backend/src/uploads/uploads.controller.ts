@@ -50,20 +50,22 @@ export class UploadsController {
   @Post('company-logo')
   @UseInterceptors(imageUpload)
   async companyLogo(@UploadedFile() file: Express.Multer.File, @Req() req: UserRequest) {
-    if (req.user.role !== 'OWNER') throw new ForbiddenException('Apenas o dono pode alterar a identidade do restaurante.');
-    const [profile] = await this.db.rows('SELECT company_name, logo_url FROM company_profiles WHERE user_id = ?', [req.user.id]);
-    const url = await this.uploads.saveCompanyLogo(req.user.id, file);
+    const ownerId = req.user.role === 'OWNER' ? Number(req.user.id)
+      : req.user.role === 'MANAGER' && req.user.company_owner_id ? Number(req.user.company_owner_id) : null;
+    if (!ownerId) throw new ForbiddenException('Apenas o dono ou gerente pode alterar a identidade do restaurante.');
+    const [profile] = await this.db.rows('SELECT company_name, logo_url FROM company_profiles WHERE user_id = ?', [ownerId]);
+    const url = await this.uploads.saveCompanyLogo(ownerId, file);
     try {
       await this.db.execute(
         `INSERT INTO company_profiles (user_id, company_name, logo_url) VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE logo_url = VALUES(logo_url)`,
-        [req.user.id, profile?.company_name ?? req.user.company_name ?? req.user.name, url],
+        [ownerId, profile?.company_name ?? req.user.company_name ?? req.user.name, url],
       );
     } catch (error) {
-      await this.uploads.removeCompanyLogo(req.user.id, url);
+      await this.uploads.removeCompanyLogo(ownerId, url);
       throw error;
     }
-    await this.uploads.removeCompanyLogo(req.user.id, profile?.logo_url);
+    await this.uploads.removeCompanyLogo(ownerId, profile?.logo_url);
     return { data: { url } };
   }
 
@@ -88,6 +90,7 @@ export class UploadsController {
 
   private menuOwnerId(req: UserRequest) {
     if (req.user.role === 'OWNER') return Number(req.user.id);
+    if (req.user.role === 'MANAGER' && req.user.company_owner_id) return Number(req.user.company_owner_id);
     if (req.user.role === 'STAFF' && req.user.company_owner_id && req.user.can_manage_menus) return Number(req.user.company_owner_id);
     throw new ForbiddenException('Não tens permissão para editar os menus deste restaurante.');
   }

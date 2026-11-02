@@ -7,6 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Request } from 'express';
 import { DatabaseService } from '../database/database.service.js';
 import { AuthGuard } from '../common/auth.guard.js';
+import { generateInitialPassword } from '../common/initial-password.js';
 import { MailService } from './mail.service.js';
 
 class LoginDto {
@@ -29,6 +30,11 @@ class CompanyProfileDto {
 }
 class StaffInvitationDto {
   @IsEmail() @MaxLength(190) email!: string;
+}
+class StaffCreationDto {
+  @IsString() @MinLength(2) @MaxLength(120) name!: string;
+  @IsEmail() @MaxLength(190) email!: string;
+  @IsOptional() @IsIn(['STAFF', 'MANAGER']) role?: 'STAFF' | 'MANAGER';
 }
 class StaffPermissionsDto {
   @IsOptional() @Transform(({ value }) => transformBoolean(value)) @IsBoolean() can_view_dashboard?: boolean;
@@ -170,7 +176,7 @@ export class AuthController {
   @Patch('profile')
   @UseGuards(AuthGuard)
   async updateProfile(@Body() input: CompanyProfileDto, @Req() request: Request & { user: any }) {
-    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode alterar as definições do restaurante.');
+    const ownerId = this.restaurantOwnerId(request.user);
     if (input.company_name === undefined && input.offers_delivery === undefined && input.accepts_cash === undefined && input.accepts_postpaid === undefined && input.payment_instructions === undefined && input.payment_methods === undefined) {
       throw new BadRequestException('Indica pelo menos uma definição para atualizar.');
     }
@@ -191,19 +197,19 @@ export class AuthController {
       throw new BadRequestException('Preenche o nome e os dados de cada método de pagamento.');
     }
     await this.db.transaction(async (connection) => {
-      await connection.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [request.user.id]);
+      await connection.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [ownerId]);
       await connection.execute(
         `INSERT INTO company_profiles (user_id, company_name, offers_delivery, accepts_cash, accepts_postpaid, payment_instructions) VALUES (?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE company_name = VALUES(company_name), offers_delivery = VALUES(offers_delivery), accepts_cash = VALUES(accepts_cash), accepts_postpaid = VALUES(accepts_postpaid), payment_instructions = VALUES(payment_instructions)`,
-        [request.user.id, companyName, offersDelivery, acceptsCash, acceptsPostpaid, paymentInstructions],
+        [ownerId, companyName, offersDelivery, acceptsCash, acceptsPostpaid, paymentInstructions],
       );
       if (methods) {
-        await connection.execute('DELETE FROM company_payment_methods WHERE company_owner_id = ?', [request.user.id]);
+        await connection.execute('DELETE FROM company_payment_methods WHERE company_owner_id = ?', [ownerId]);
         for (const [index, method] of methods.entries()) {
           await connection.execute(
             `INSERT INTO company_payment_methods (company_owner_id, method_type, label, value, account_holder, sort_order)
              VALUES (?, ?, ?, ?, ?, ?)`,
-            [request.user.id, method.type, method.label, method.value, method.accountHolder, index],
+            [ownerId, method.type, method.label, method.value, method.accountHolder, index],
           );
         }
       }
@@ -214,11 +220,28 @@ export class AuthController {
   @Get('payment-methods')
   @UseGuards(AuthGuard)
   async paymentMethods(@Req() request: Request & { user: any }) {
-    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode gerir os métodos de pagamento.');
+    const ownerId = this.restaurantOwnerId(request.user);
     return { data: await this.db.rows(
       `SELECT id, method_type, label, value, account_holder, sort_order
-       FROM company_payment_methods WHERE company_owner_id = ? ORDER BY sort_order, id`, [request.user.id],
+       FROM company_payment_methods WHERE company_owner_id = ? ORDER BY sort_order, id`, [ownerId],
     ) };
+  }
+
+  @Post('staff')
+  @UseGuards(AuthGuard)
+  async createStaff(@Body() input: StaffCreationDto, @Req() request: Request & { user: any }) {
+    const ownerId = this.restaurantOwnerId(request.user);
+    const email = input.email.toLowerCase().trim();
+    const [existing] = await this.db.rows('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
+    if (existing) throw new BadRequestException('Este email já está associado a uma conta.');
+    const initialPassword = generateInitialPassword();
+    const passwordHash = await bcrypt.hash(initialPassword, 12);
+    const role = input.role ?? 'STAFF';
+    const result = await this.db.execute(
+      'INSERT INTO users (name, email, password_hash, role, company_owner_id) VALUES (?, ?, ?, ?, ?)',
+      [input.name.trim(), email, passwordHash, role, ownerId],
+    );
+    return { data: { id: result.insertId, name: input.name.trim(), email, role, initial_password: initialPassword } };
   }
 
   @Post('staff/invitations')
@@ -276,10 +299,10 @@ export class AuthController {
   @Get('staff')
   @UseGuards(AuthGuard)
   async listStaff(@Req() request: Request & { user: any }) {
-    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode gerir funcionários.');
+    const ownerId = this.restaurantOwnerId(request.user);
     const data = await this.db.rows(
-      `SELECT id, name, email, status, created_at, can_view_dashboard, can_manage_menus, can_manage_orders, can_view_reports FROM users
-       WHERE company_owner_id = ? AND role = 'STAFF' ORDER BY name`, [request.user.id],
+      `SELECT id, name, email, role, status, created_at, can_view_dashboard, can_manage_menus, can_manage_orders, can_view_reports FROM users
+       WHERE company_owner_id = ? AND role IN ('STAFF', 'MANAGER') ORDER BY name`, [ownerId],
     );
     return { data: data.map((member) => ({
       ...member,
@@ -293,10 +316,10 @@ export class AuthController {
   @Patch('staff/:id/permissions')
   @UseGuards(AuthGuard)
   async updateStaffPermissions(@Param('id') id: string, @Body() input: StaffPermissionsDto, @Req() request: Request & { user: any }) {
-    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode alterar permissões da equipa.');
+    const ownerId = this.restaurantOwnerId(request.user);
     const [member] = await this.db.rows(
       `SELECT id, can_view_dashboard, can_manage_menus, can_manage_orders, can_view_reports
-       FROM users WHERE id = ? AND company_owner_id = ? AND role = 'STAFF' LIMIT 1`, [Number(id), request.user.id],
+       FROM users WHERE id = ? AND company_owner_id = ? AND role = 'STAFF' LIMIT 1`, [Number(id), ownerId],
     );
     if (!member) throw new BadRequestException('Funcionário não encontrado.');
     const permissions = {
@@ -310,7 +333,7 @@ export class AuthController {
       `UPDATE users SET can_view_dashboard = ?, can_manage_menus = ?, can_manage_orders = ?, can_view_reports = ?
        WHERE id = ? AND company_owner_id = ? AND role = 'STAFF'`,
       [permissions.can_view_dashboard, permissions.can_manage_menus, permissions.can_manage_orders,
-        permissions.can_view_reports, Number(id), request.user.id],
+        permissions.can_view_reports, Number(id), ownerId],
     );
     return { data: { id: Number(id), ...permissions } };
   }
@@ -318,9 +341,10 @@ export class AuthController {
   @Delete('staff/:id')
   @UseGuards(AuthGuard)
   async removeStaff(@Param('id') id: string, @Req() request: Request & { user: any }) {
-    if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode gerir funcionários.');
+    const ownerId = this.restaurantOwnerId(request.user);
+    if (Number(id) === Number(request.user.id)) throw new BadRequestException('Não podes remover o teu próprio acesso.');
     const result = await this.db.execute(
-      "DELETE FROM users WHERE id = ? AND company_owner_id = ? AND role = 'STAFF'", [Number(id), request.user.id],
+      "DELETE FROM users WHERE id = ? AND company_owner_id = ? AND role IN ('STAFF', 'MANAGER')", [Number(id), ownerId],
     );
     if (!result.affectedRows) throw new BadRequestException('Funcionário não encontrado.');
     return { data: { message: 'Acesso removido.' } };
@@ -434,6 +458,12 @@ export class AuthController {
     });
     this.passwordChangeAttempts.delete(key);
     return { data: { message: 'Palavra-passe alterada com sucesso.' } };
+  }
+
+  private restaurantOwnerId(user: { id: number; role: string; company_owner_id?: number | null }) {
+    if (user.role === 'OWNER') return Number(user.id);
+    if (user.role === 'MANAGER' && user.company_owner_id) return Number(user.company_owner_id);
+    throw new UnauthorizedException('Apenas o dono ou gerente pode gerir o restaurante.');
   }
 
   private async session(user: { id: number; name: string; email: string; role: string; admin_permissions?: string[] | string | null; company_owner_id?: number | null; can_view_dashboard?: boolean; can_manage_menus?: boolean; can_manage_orders?: boolean; can_view_reports?: boolean; company_name?: string | null; company_logo_url?: string | null; avatar_url?: string | null; offers_delivery?: boolean; accepts_cash?: boolean; accepts_postpaid?: boolean; payment_instructions?: string | null }) {

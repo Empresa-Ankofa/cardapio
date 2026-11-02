@@ -32,6 +32,20 @@ describe('ReportsController staff activity', () => {
     expect(db.rows.mock.calls[0][1]).toEqual(['2026-10-22', '2026-10-22', 4]);
     expect(db.rows.mock.calls[1][1]).toEqual([4, '2026-10-22', '2026-10-22']);
   });
+
+  it('scopes manager activity to the linked owner account', async () => {
+    const db = { rows: vi.fn().mockResolvedValue([]) };
+    const controller = new ReportsController(db as unknown as DatabaseService);
+
+    await controller.staffActivity(
+      { user: { id: 12, role: 'MANAGER', company_owner_id: 4 } } as never,
+      'day', '2026-10-22', 'all',
+    );
+
+    expect(db.rows).toHaveBeenCalledTimes(2);
+    expect(db.rows.mock.calls[0][1]).toEqual(['2026-10-22', '2026-10-22', 4]);
+    expect(db.rows.mock.calls[1][1]).toEqual([4, '2026-10-22', '2026-10-22']);
+  });
 });
 
 describe('ReportsController paid revenue', () => {

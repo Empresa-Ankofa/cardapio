@@ -315,6 +315,7 @@ export class OrdersController {
 
   private requireOrderAccess(request: UserRequest) {
     if (request.user.role === 'OWNER') return Number(request.user.id);
+    if (request.user.role === 'MANAGER' && request.user.company_owner_id) return Number(request.user.company_owner_id);
     if (request.user.role === 'STAFF' && request.user.company_owner_id && request.user.can_manage_orders) return Number(request.user.company_owner_id);
     throw new UnauthorizedException('Acesso reservado ao dono e à equipa do restaurante.');
   }

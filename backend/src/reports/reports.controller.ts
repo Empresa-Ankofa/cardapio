@@ -88,9 +88,10 @@ export class ReportsController {
     @Query('date') dateInput?: string,
     @Query('employee_id') employeeInput?: string,
   ) {
-    if (request.user.role !== 'OWNER' && request.user.role !== 'STAFF') {
+    if (!['OWNER', 'MANAGER', 'STAFF'].includes(request.user.role)) {
       throw new ForbiddenException('Este relatório está disponível para a equipa do restaurante.');
     }
+    const isManager = request.user.role === 'OWNER' || request.user.role === 'MANAGER';
     const ownerId = request.user.role === 'OWNER'
       ? Number(request.user.id)
       : Number(request.user.company_owner_id);
@@ -110,7 +111,7 @@ export class ReportsController {
     const interval = periodInput === 'year' ? 'YEAR' : periodInput === 'month' ? 'MONTH' : 'DAY';
 
     let employeeId: number | null = null;
-    if (request.user.role === 'STAFF') {
+    if (!isManager) {
       employeeId = Number(request.user.id);
       if (employeeInput && Number(employeeInput) !== employeeId) {
         throw new ForbiddenException('Só podes consultar o teu próprio relatório de atividade.');
@@ -119,7 +120,7 @@ export class ReportsController {
       employeeId = Number(employeeInput);
       if (!Number.isSafeInteger(employeeId) || employeeId < 1) throw new BadRequestException('Funcionário inválido.');
       const [member] = await this.db.rows(
-        "SELECT id FROM users WHERE id = ? AND company_owner_id = ? AND role = 'STAFF' LIMIT 1", [employeeId, ownerId],
+        "SELECT id FROM users WHERE id = ? AND company_owner_id = ? AND role IN ('STAFF', 'MANAGER') LIMIT 1", [employeeId, ownerId],
       );
       if (!member) throw new BadRequestException('Este funcionário não pertence ao restaurante.');
     }
@@ -131,9 +132,9 @@ export class ReportsController {
          COALESCE(SUM(CASE WHEN a.outcome = 'SUCCESS' THEN 1 ELSE 0 END), 0) AS successful_actions,
          COALESCE(SUM(CASE WHEN a.outcome = 'FAILURE' THEN 1 ELSE 0 END), 0) AS failed_actions,
          MAX(a.created_at) AS last_activity
-         FROM users u LEFT JOIN audit_logs a ON a.actor_user_id = u.id AND a.actor_role = 'STAFF'
+         FROM users u LEFT JOIN audit_logs a ON a.actor_user_id = u.id AND a.actor_role IN ('STAFF', 'MANAGER')
          AND a.created_at >= ? AND a.created_at < DATE_ADD(?, INTERVAL 1 ${interval})
-         WHERE u.company_owner_id = ? AND u.role = 'STAFF' ${employeeId === null ? '' : 'AND u.id = ?'}
+         WHERE u.company_owner_id = ? AND u.role IN ('STAFF', 'MANAGER') ${employeeId === null ? '' : 'AND u.id = ?'}
          GROUP BY u.id, u.name ORDER BY total_actions DESC, u.name`,
         [startDate, startDate, ...filterValues],
       ),
@@ -141,7 +142,7 @@ export class ReportsController {
         `SELECT a.actor_user_id AS employee_id, a.actor_name AS employee_name, a.action, a.entity_type,
          a.entity_id, a.outcome, a.http_status, a.created_at
          FROM audit_logs a JOIN users u ON u.id = a.actor_user_id
-         WHERE u.company_owner_id = ? AND u.role = 'STAFF' AND a.actor_role = 'STAFF'
+         WHERE u.company_owner_id = ? AND u.role IN ('STAFF', 'MANAGER') AND a.actor_role IN ('STAFF', 'MANAGER')
          AND a.created_at >= ? AND a.created_at < DATE_ADD(?, INTERVAL 1 ${interval})
          ${employeeId === null ? '' : 'AND u.id = ?'}
          ORDER BY a.created_at DESC LIMIT 500`,
@@ -154,6 +155,7 @@ export class ReportsController {
 
   private ownerId(request: UserRequest) {
     if (request.user.role === 'OWNER') return Number(request.user.id);
+    if (request.user.role === 'MANAGER' && request.user.company_owner_id) return Number(request.user.company_owner_id);
     if (request.user.role === 'STAFF' && request.user.can_view_reports && request.user.company_owner_id) {
       return Number(request.user.company_owner_id);
     }

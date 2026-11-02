@@ -52,6 +52,8 @@ export class PlansController {
   async subscription(@Req() req: UserRequest) {
     const ownerId = req.user.role === 'OWNER'
       ? Number(req.user.id)
+      : req.user.role === 'MANAGER' && req.user.company_owner_id
+        ? Number(req.user.company_owner_id)
       : req.user.role === 'STAFF' && req.user.can_view_dashboard && req.user.company_owner_id
         ? Number(req.user.company_owner_id)
         : null;

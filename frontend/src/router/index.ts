@@ -33,7 +33,7 @@ function workspacePath() {
     if (permissions.includes('activity')) return '/admin/activity'
     return '/login'
   }
-  if (user.role === 'OWNER' || user.can_view_dashboard) return '/app'
+  if (user.role === 'OWNER' || user.role === 'MANAGER' || user.can_view_dashboard) return '/app'
   if (user.can_manage_menus) return '/app/menus'
   if (user.can_manage_orders) return '/app/orders'
   if (user.role === 'STAFF') return '/app/reports'
@@ -51,7 +51,7 @@ const router = createRouter({
     { path: '/reset-password', component: PasswordResetView, props: { mode: 'reset' }, meta: { guest: true } },
     { path: '/m/:slug', component: PublicMenuView },
     { path: '/pedido/:token', component: OrderTrackingView },
-    { path: '/app', component: WorkspaceLayout, meta: { auth: true, roles: ['OWNER', 'STAFF'] }, children: [
+    { path: '/app', component: WorkspaceLayout, meta: { auth: true, roles: ['OWNER', 'MANAGER', 'STAFF'] }, children: [
       { path: '', component: DashboardView, meta: { permission: 'can_view_dashboard' } },
       { path: 'menus', component: MenusView, meta: { permission: 'can_manage_menus' } },
       { path: 'menus/:id/items', component: ItemsView, meta: { permission: 'can_manage_menus' } },
@@ -59,7 +59,7 @@ const router = createRouter({
       { path: 'requests', redirect: { path: '/app/plans', query: { requests: '1' } }, meta: { role: 'OWNER' } },
       { path: 'orders', component: OrdersView, meta: { permission: 'can_manage_orders' } },
       { path: 'reports', component: ReportsView, meta: { permission: 'can_view_reports' } },
-      { path: 'team', component: TeamView, meta: { role: 'OWNER' } },
+      { path: 'team', component: TeamView, meta: { roles: ['OWNER', 'MANAGER'] } },
     ] },
     { path: '/admin', component: AdminLayout, meta: { auth: true, roles: ['ADMIN', 'PLATFORM_STAFF'] }, children: [
       { path: '', component: AdminView, meta: { adminPermission: 'reports' } },

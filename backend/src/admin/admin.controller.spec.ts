@@ -27,7 +27,6 @@ describe('AdminController owner creation', () => {
       name: ' Ana Silva ',
       company_name: ' Restaurante da Ana ',
       email: ' ANA@example.com ',
-      password: '1234',
     });
 
     expect(db.transaction).toHaveBeenCalledOnce();
@@ -38,7 +37,9 @@ describe('AdminController owner creation', () => {
       'INSERT INTO company_profiles (user_id, company_name) VALUES (?, ?)',
     ]);
     expect(statements[1].values?.slice(0, 2)).toEqual(['Ana Silva', 'ana@example.com']);
-    expect(await bcrypt.compare('1234', String(statements[1].values?.[2]))).toBe(true);
+    const initialPassword = response.data.initial_password;
+    expect(initialPassword).toMatch(/^[a-z]{6}[2-9]{2}$/);
+    expect(await bcrypt.compare(initialPassword, String(statements[1].values?.[2]))).toBe(true);
     expect(response.data).toEqual({
       id: 42,
       name: 'Ana Silva',
@@ -46,7 +47,7 @@ describe('AdminController owner creation', () => {
       company_name: 'Restaurante da Ana',
       role: 'OWNER',
       status: 'ACTIVE',
+      initial_password: initialPassword,
     });
-    expect(JSON.stringify(response)).not.toContain('1234');
   });
 });

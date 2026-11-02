@@ -247,6 +247,7 @@ export class MenusController {
 
   private ownerId(request: UserRequest, readOnly = false) {
     if (request.user.role === 'OWNER') return Number(request.user.id);
+    if (request.user.role === 'MANAGER' && request.user.company_owner_id) return Number(request.user.company_owner_id);
     if (request.user.role === 'STAFF' && request.user.company_owner_id) {
       const allowed = readOnly
         ? request.user.can_view_dashboard || request.user.can_manage_menus

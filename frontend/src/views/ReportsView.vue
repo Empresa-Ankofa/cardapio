@@ -19,6 +19,7 @@ interface StaffActivity {
   events: { employee_id: number; employee_name: string; action: string; entity_type: string; entity_id: string | null; outcome: 'SUCCESS' | 'FAILURE'; http_status: number; created_at: string }[]
 }
 interface StaffSelection { id: number; name: string; email: string }
+function isRestaurantManagerRole(role?: string) { return role === 'OWNER' || role === 'MANAGER' }
 const period = ref<'day' | 'month' | 'year'>('day')
 const selectedDate = ref(localDate())
 const report = ref<Report | null>(null)
@@ -29,7 +30,7 @@ const selectedEmployee = ref('all')
 const printedAt = ref('')
 const loading = ref(true)
 const error = ref('')
-const canViewBusinessReport = computed(() => session.user?.role === 'OWNER' || Boolean(session.user?.can_view_reports))
+const canViewBusinessReport = computed(() => isRestaurantManagerRole(session.user?.role) || Boolean(session.user?.can_view_reports))
 const revenue = computed(() => Object.entries(report.value?.summary.revenue_by_currency ?? {}))
 const statusCounts = computed(() => report.value?.summary.status_counts ?? {})
 const filteredEmployeeName = computed(() => selectedEmployee.value === 'all'
@@ -70,7 +71,7 @@ async function load() {
   error.value = ''
   try {
     if (viewMode.value === 'staff') {
-      const employeeQuery = session.user?.role === 'OWNER' && selectedEmployee.value !== 'all'
+      const employeeQuery = isRestaurantManagerRole(session.user?.role) && selectedEmployee.value !== 'all'
         ? `&employee_id=${encodeURIComponent(selectedEmployee.value)}` : ''
       activity.value = await api<StaffActivity>(`/reports/staff-activity?period=${period.value}&date=${selectedDate.value}${employeeQuery}`)
     } else {
@@ -94,7 +95,7 @@ function formatDate(value: string | null) {
 }
 onMounted(() => {
   void load()
-  if (session.user?.role === 'OWNER') void loadStaff()
+  if (isRestaurantManagerRole(session.user?.role)) void loadStaff()
 })
 </script>
 <template>
@@ -106,7 +107,7 @@ onMounted(() => {
     </header>
     <div class="page-title-row report-screen-only"><div><span class="kicker">DESEMPENHO DO RESTAURANTE</span><h1>Relatórios</h1><p class="muted">Pedidos, vendas confirmadas e atividade da equipa.</p></div><div class="report-toolbar"><button class="icon-button" title="Atualizar relatório" aria-label="Atualizar relatório" @click="load"><RefreshCw :size="17" /></button><button class="button outline" :disabled="loading || (!report && !activity)" @click="printReport"><Printer :size="16" /> Imprimir / guardar PDF</button></div></div>
     <div v-if="canViewBusinessReport" class="report-view-tabs report-screen-only" role="group" aria-label="Tipo de relatório"><button :class="{ selected: viewMode === 'business' }" :aria-pressed="viewMode === 'business'" @click="selectView('business')">Pedidos e vendas</button><button :class="{ selected: viewMode === 'staff' }" :aria-pressed="viewMode === 'staff'" @click="selectView('staff')"><Users :size="15" /> Atividade da equipa</button></div>
-    <div class="report-controls report-screen-only"><div class="report-period-tabs" role="group" aria-label="Período do relatório"><button v-for="option in [{ id: 'day', label: 'Dia' }, { id: 'month', label: 'Mês' }, { id: 'year', label: 'Ano' }]" :key="option.id" :class="{ selected: period === option.id }" :aria-pressed="period === option.id" @click="selectPeriod(option.id as 'day' | 'month' | 'year')">{{ option.label }}</button></div><label class="report-date"><CalendarDays :size="16" /><span class="sr-only">Escolher data</span><input v-model="selectedDate" type="date" @change="load" /></label><label v-if="viewMode === 'staff' && session.user?.role === 'OWNER'" class="report-employee-select"><span>Funcionário</span><select v-model="selectedEmployee" @change="load"><option value="all">Todos os funcionários</option><option v-for="member in staffMembers" :key="member.id" :value="String(member.id)">{{ member.name }}</option></select></label><b class="report-range">{{ dateLabel() }}</b></div>
+    <div class="report-controls report-screen-only"><div class="report-period-tabs" role="group" aria-label="Período do relatório"><button v-for="option in [{ id: 'day', label: 'Dia' }, { id: 'month', label: 'Mês' }, { id: 'year', label: 'Ano' }]" :key="option.id" :class="{ selected: period === option.id }" :aria-pressed="period === option.id" @click="selectPeriod(option.id as 'day' | 'month' | 'year')">{{ option.label }}</button></div><label class="report-date"><CalendarDays :size="16" /><span class="sr-only">Escolher data</span><input v-model="selectedDate" type="date" @change="load" /></label><label v-if="viewMode === 'staff' && isRestaurantManagerRole(session.user?.role)" class="report-employee-select"><span>Funcionário</span><select v-model="selectedEmployee" @change="load"><option value="all">Todos os funcionários</option><option v-for="member in staffMembers" :key="member.id" :value="String(member.id)">{{ member.name }}</option></select></label><b class="report-range">{{ dateLabel() }}</b></div>
     <p v-if="error" class="form-error report-screen-only" role="alert">{{ error }}</p>
     <div v-if="loading" class="loading-state report-screen-only">A preparar o relatório…</div>
     <template v-else-if="viewMode === 'business' && report">
@@ -117,8 +118,8 @@ onMounted(() => {
     </template>
     <template v-else-if="viewMode === 'staff' && activity">
       <div class="report-metrics staff-report-metrics"><article class="metric-card"><span class="metric-icon green"><Users :size="18" /></span><small>{{ session.user?.role === 'STAFF' ? 'AS MINHAS AÇÕES' : 'FUNCIONÁRIOS COM ATIVIDADE' }}</small><strong>{{ session.user?.role === 'STAFF' ? activity.employees[0]?.total_actions ?? 0 : activity.employees.filter(member => member.total_actions > 0).length }}</strong><span class="metric-foot">No período selecionado</span></article><article class="metric-card"><span class="metric-icon gold"><BarChart3 :size="18" /></span><small>AÇÕES CONCLUÍDAS</small><strong>{{ activity.employees.reduce((sum, member) => sum + Number(member.successful_actions), 0) }}</strong><span class="metric-foot">Registadas com sucesso</span></article><article class="metric-card"><span class="metric-icon rose"><RefreshCw :size="18" /></span><small>AÇÕES COM ERRO</small><strong>{{ activity.employees.reduce((sum, member) => sum + Number(member.failed_actions), 0) }}</strong><span class="metric-foot">Pedidos que falharam</span></article></div>
-      <section v-if="session.user?.role === 'OWNER'" class="report-section staff-activity-section"><div class="section-heading"><div><span class="kicker">RESUMO DA EQUIPA</span><h2>{{ filteredEmployeeName }}</h2></div></div><div v-if="activity.employees.length" class="table-wrap"><table><thead><tr><th>FUNCIONÁRIO</th><th>AÇÕES</th><th>COM SUCESSO</th><th>COM ERRO</th><th>ÚLTIMA ATIVIDADE</th></tr></thead><tbody><tr v-for="member in activity.employees" :key="member.id"><td>{{ member.name }}</td><td>{{ member.total_actions }}</td><td>{{ member.successful_actions }}</td><td>{{ member.failed_actions }}</td><td>{{ formatDate(member.last_activity) }}</td></tr></tbody></table></div><p v-else class="report-empty">Não há funcionários registados neste restaurante.</p></section>
-      <section class="report-section staff-activity-section"><div class="section-heading"><div><span class="kicker">HISTÓRICO DE AÇÕES</span><h2>{{ session.user?.role === 'STAFF' ? 'A minha atividade' : 'Atividade registada' }}</h2></div></div><div v-if="activity.events.length" class="table-wrap"><table><thead><tr><th v-if="session.user?.role === 'OWNER' && selectedEmployee === 'all'">FUNCIONÁRIO</th><th>AÇÃO</th><th>ALVO</th><th>RESULTADO</th><th>DATA E HORA</th></tr></thead><tbody><tr v-for="(event, index) in activity.events" :key="`${event.employee_id}-${event.created_at}-${index}`"><td v-if="session.user?.role === 'OWNER' && selectedEmployee === 'all'">{{ event.employee_name }}</td><td>{{ event.action }}</td><td>{{ event.entity_type }}{{ event.entity_id ? ` · ${event.entity_id}` : '' }}</td><td><span class="status-pill" :class="event.outcome === 'SUCCESS' ? 'approved' : 'rejected'">{{ event.outcome === 'SUCCESS' ? 'Concluída' : `Erro ${event.http_status}` }}</span></td><td>{{ formatDate(event.created_at) }}</td></tr></tbody></table></div><p v-else class="report-empty">Sem atividade registada neste período.</p></section>
+      <section v-if="isRestaurantManagerRole(session.user?.role)" class="report-section staff-activity-section"><div class="section-heading"><div><span class="kicker">RESUMO DA EQUIPA</span><h2>{{ filteredEmployeeName }}</h2></div></div><div v-if="activity.employees.length" class="table-wrap"><table><thead><tr><th>FUNCIONÁRIO</th><th>AÇÕES</th><th>COM SUCESSO</th><th>COM ERRO</th><th>ÚLTIMA ATIVIDADE</th></tr></thead><tbody><tr v-for="member in activity.employees" :key="member.id"><td>{{ member.name }}</td><td>{{ member.total_actions }}</td><td>{{ member.successful_actions }}</td><td>{{ member.failed_actions }}</td><td>{{ formatDate(member.last_activity) }}</td></tr></tbody></table></div><p v-else class="report-empty">Não há funcionários registados neste restaurante.</p></section>
+      <section class="report-section staff-activity-section"><div class="section-heading"><div><span class="kicker">HISTÓRICO DE AÇÕES</span><h2>{{ session.user?.role === 'STAFF' ? 'A minha atividade' : 'Atividade registada' }}</h2></div></div><div v-if="activity.events.length" class="table-wrap"><table><thead><tr><th v-if="isRestaurantManagerRole(session.user?.role) && selectedEmployee === 'all'">FUNCIONÁRIO</th><th>AÇÃO</th><th>ALVO</th><th>RESULTADO</th><th>DATA E HORA</th></tr></thead><tbody><tr v-for="(event, index) in activity.events" :key="`${event.employee_id}-${event.created_at}-${index}`"><td v-if="isRestaurantManagerRole(session.user?.role) && selectedEmployee === 'all'">{{ event.employee_name }}</td><td>{{ event.action }}</td><td>{{ event.entity_type }}{{ event.entity_id ? ` · ${event.entity_id}` : '' }}</td><td><span class="status-pill" :class="event.outcome === 'SUCCESS' ? 'approved' : 'rejected'">{{ event.outcome === 'SUCCESS' ? 'Concluída' : `Erro ${event.http_status}` }}</span></td><td>{{ formatDate(event.created_at) }}</td></tr></tbody></table></div><p v-else class="report-empty">Sem atividade registada neste período.</p></section>
     </template>
   </section>
 </template>

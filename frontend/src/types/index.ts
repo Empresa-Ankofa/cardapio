@@ -1,4 +1,4 @@
-export type Role = 'OWNER' | 'STAFF' | 'ADMIN' | 'PLATFORM_STAFF'
+export type Role = 'OWNER' | 'MANAGER' | 'STAFF' | 'ADMIN' | 'PLATFORM_STAFF'
 export type PaymentMethodType = 'IBAN' | 'EXPRESS' | 'OTHER'
 export interface PaymentMethod { id?: number; key?: string; method_type: PaymentMethodType; label: string; value: string; account_holder?: string | null; sort_order?: number }
 export interface User { id: number; name: string; email: string; role: Role; status?: 'ACTIVE' | 'BLOCKED'; admin_permissions?: string[]; company_owner_id?: number | null; can_view_dashboard?: boolean; can_manage_menus?: boolean; can_manage_orders?: boolean; can_view_reports?: boolean; company_name?: string | null; company_logo_url?: string | null; avatar_url?: string | null; offers_delivery?: boolean; accepts_cash?: boolean; accepts_postpaid?: boolean; payment_instructions?: string | null }

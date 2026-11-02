@@ -38,6 +38,8 @@ Para encurtar as novas referências dos pedidos, executa `short-order-codes.sql`
 
 Para ativar pagamentos de upgrades e a equipa administrativa, faz uma cópia de segurança e executa `add-platform-commerce-admin.sql` uma única vez, depois de `add-staff-permissions.sql` e antes de atualizar a API. A migração acrescenta `PLATFORM_STAFF`, permissões por tela, convites da plataforma, métodos de pagamento globais e campos opcionais de valor/comprovativo nas solicitações existentes. Em produção, executa apenas as migrações que ainda não foram aplicadas; nenhuma destas migrações com `ALTER TABLE` pode ser repetida.
 
+Para ativar o perfil de gerente, faz uma cópia de segurança e executa `add-manager-role.sql` uma única vez, depois de `add-platform-commerce-admin.sql` e antes de atualizar a API. A migração permite `MANAGER` no campo `users.role`; não a executes novamente numa instalação já atualizada.
+
 Os convites de restaurante e da plataforma dependem de SMTP configurado no backend. Os comprovativos de pedidos e upgrades são guardados em `backend/private-uploads`, fora da pasta pública `/uploads`; inclui essa pasta nas cópias de segurança e restringe o acesso ao servidor.
 
 Depois configura `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` e `DB_NAME` em `backend/.env`. A aplicação não executa migrations nem cria tabelas no arranque. O primeiro administrador é criado pela API a partir de `ADMIN_NAME`, `ADMIN_EMAIL` e `ADMIN_PASSWORD`; não existe credencial privilegiada no SQL.

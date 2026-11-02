@@ -77,7 +77,9 @@ Para envio SMTP pelo cPanel, configura no Node.js Setup `SMTP_HOST`, `SMTP_PORT`
 
 ## Utilização
 
-Contas OWNER e restaurantes são criados pela administração em `/admin/users`, com o plano Free atribuído automaticamente e sem email de confirmação. A senha inicial é definida pelo admin e deve ser partilhada diretamente com o proprietário. No login, “Esqueci-me da palavra-passe” continua a enviar um link válido por 20 minutos. Novas senhas aceitam no mínimo 4 caracteres. Em “Perfil e empresa” podes atualizar nome, logótipo e foto. Cria menus, carrega imagens, adiciona produtos e publica.
+Contas OWNER e restaurantes são criados pela administração em `/admin/users`, com o plano Free atribuído automaticamente e sem convite ou email de confirmação. A senha temporária é gerada automaticamente, mostrada ao administrador e deve ser partilhada diretamente com o proprietário; recomenda-se alterá-la após o primeiro acesso. Funcionários são criados diretamente em “Equipa”, também com senha temporária entregue pelo proprietário, sem convite por email. “Esqueci-me da palavra-passe” envia um link de recuperação válido por 20 minutos. Novas senhas aceitam no mínimo 4 caracteres. Em “Perfil e empresa” podes atualizar nome, logótipo e foto. Cria menus, carrega imagens, adiciona produtos e publica.
+
+Em “Equipa”, o proprietário pode criar funcionários ou gerentes. O gerente gere menus, pedidos, relatórios, equipa, identidade do restaurante e métodos de pagamento, sempre limitado ao restaurante associado. A gestão de planos e as áreas administrativas da plataforma continuam reservadas ao proprietário ou à administração, respetivamente. Para ativar o papel numa base existente, aplica `database/add-manager-role.sql` depois das migrações anteriores.
 
 O endereço público do menu é só de leitura e acompanha o nome automaticamente, sem acentos ou caracteres especiais. Ao mudar o nome de um menu existente e guardar, o link público muda; volta a descarregar e partilhar o QR Code atualizado.
 
