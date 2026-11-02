@@ -39,6 +39,7 @@ describe('OrdersController cash payment', () => {
 
     const insert = statements.find(({ sql }) => sql.startsWith('INSERT INTO orders'));
     expect(response.data.tracking_token).toHaveLength(64);
+    expect(insert?.values?.[3]).toMatch(/^[A-HJ-NP-Z2-9]{4}$/);
     expect(insert?.values?.slice(11)).toEqual(['CASH', null, 'Dinheiro no levantamento', null]);
     expect(uploads.saveOrderProof).not.toHaveBeenCalled();
   });

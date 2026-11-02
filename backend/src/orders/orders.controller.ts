@@ -92,65 +92,76 @@ export class OrdersController {
     const trackingToken = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(trackingToken).digest('hex');
     try {
-      const order = await this.db.transaction(async (connection) => {
-        const [menus] = await connection.execute<any[]>(
-          `SELECT m.id, m.name, m.user_id, cp.company_name, cp.offers_delivery, cp.accepts_cash, p.currency
-           FROM menus m JOIN users u ON u.id = m.user_id
-           LEFT JOIN company_profiles cp ON cp.user_id = u.id
-           LEFT JOIN user_subscriptions s ON s.user_id = u.id AND s.status = 'ACTIVE'
-           LEFT JOIN plans p ON p.id = s.plan_id
-           WHERE m.slug = ? AND m.is_published = 1 AND u.status = 'ACTIVE' FOR UPDATE`, [slug],
-        );
-        const menu = menus[0];
-        if (!menu || Number(menu.user_id) !== ownerId) throw new BadRequestException('Este menu já não está disponível.');
-        if (input.fulfillment === 'DELIVERY' && !menu.offers_delivery) throw new BadRequestException('Este restaurante não disponibiliza entrega.');
-        if (input.fulfillment === 'DELIVERY' && !input.delivery_address?.trim()) throw new BadRequestException('Indica a morada para entrega.');
-        let paymentMethodId: number | null = null;
-        let paymentMethodLabel: string;
-        if (isTransfer) {
-          const [paymentMethods] = await connection.execute<any[]>(
-            'SELECT id, label FROM company_payment_methods WHERE id = ? AND company_owner_id = ? LIMIT 1 FOR UPDATE',
-            [input.payment_method_id!, ownerId],
-          );
-          const paymentMethod = paymentMethods[0];
-          if (!paymentMethod) throw new BadRequestException('Seleciona um método de transferência disponível neste restaurante.');
-          paymentMethodId = Number(paymentMethod.id);
-          paymentMethodLabel = String(paymentMethod.label);
-        } else {
-          if (!menu.accepts_cash) throw new BadRequestException('Este restaurante não aceita pagamento em dinheiro.');
-          paymentMethodLabel = input.fulfillment === 'DELIVERY' ? 'Dinheiro na entrega' : 'Dinheiro no levantamento';
-        }
+      let order: { id: number; code: string } | null = null;
+      for (let attempt = 0; attempt < 10 && !order; attempt += 1) {
+        try {
+          order = await this.db.transaction(async (connection) => {
+            const [menus] = await connection.execute<any[]>(
+              `SELECT m.id, m.name, m.user_id, cp.company_name, cp.offers_delivery, cp.accepts_cash, p.currency
+               FROM menus m JOIN users u ON u.id = m.user_id
+               LEFT JOIN company_profiles cp ON cp.user_id = u.id
+               LEFT JOIN user_subscriptions s ON s.user_id = u.id AND s.status = 'ACTIVE'
+               LEFT JOIN plans p ON p.id = s.plan_id
+               WHERE m.slug = ? AND m.is_published = 1 AND u.status = 'ACTIVE' FOR UPDATE`, [slug],
+            );
+            const menu = menus[0];
+            if (!menu || Number(menu.user_id) !== ownerId) throw new BadRequestException('Este menu já não está disponível.');
+            if (input.fulfillment === 'DELIVERY' && !menu.offers_delivery) throw new BadRequestException('Este restaurante não disponibiliza entrega.');
+            if (input.fulfillment === 'DELIVERY' && !input.delivery_address?.trim()) throw new BadRequestException('Indica a morada para entrega.');
+            let paymentMethodId: number | null = null;
+            let paymentMethodLabel: string;
+            if (isTransfer) {
+              const [paymentMethods] = await connection.execute<any[]>(
+                'SELECT id, label FROM company_payment_methods WHERE id = ? AND company_owner_id = ? LIMIT 1 FOR UPDATE',
+                [input.payment_method_id!, ownerId],
+              );
+              const paymentMethod = paymentMethods[0];
+              if (!paymentMethod) throw new BadRequestException('Seleciona um método de transferência disponível neste restaurante.');
+              paymentMethodId = Number(paymentMethod.id);
+              paymentMethodLabel = String(paymentMethod.label);
+            } else {
+              if (!menu.accepts_cash) throw new BadRequestException('Este restaurante não aceita pagamento em dinheiro.');
+              paymentMethodLabel = input.fulfillment === 'DELIVERY' ? 'Dinheiro na entrega' : 'Dinheiro no levantamento';
+            }
 
-        const ids = [...quantities.keys()];
-        const [items] = await connection.execute<any[]>(
-          `SELECT id, name, price FROM menu_items WHERE menu_id = ? AND is_available = 1 AND id IN (${ids.map(() => '?').join(',')}) FOR UPDATE`,
-          [menu.id, ...ids],
-        );
-        if (items.length !== ids.length) throw new BadRequestException('Um ou mais produtos já não estão disponíveis. Atualiza o menu e tenta novamente.');
-        const snapshots = items.map(item => {
-          const quantity = quantities.get(Number(item.id))!;
-          const unitCents = Math.round(Number(item.price) * 100);
-          return { name: String(item.name), quantity, unitCents, lineCents: unitCents * quantity };
-        });
-        const totalCents = snapshots.reduce((sum, item) => sum + item.lineCents, 0);
-        const code = this.createOrderCode();
-        const [created] = await connection.execute<any>(
-          `INSERT INTO orders (menu_id, menu_name, company_owner_id, order_code, tracking_token_hash,
-           customer_name, customer_phone, fulfillment, delivery_address, total, currency,
-           payment_type, payment_method_id, payment_method_label, proof_path)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [menu.id, menu.name, ownerId, code, tokenHash, input.customer_name.trim(), input.customer_phone.trim(),
-            input.fulfillment, input.fulfillment === 'DELIVERY' ? input.delivery_address!.trim() : null,
-            (totalCents / 100).toFixed(2), menu.currency ?? 'AOA', input.payment_type, paymentMethodId, paymentMethodLabel, proofPath],
-        );
-        for (const item of snapshots) {
-          await connection.execute(
-            'INSERT INTO order_items (order_id, item_name, unit_price, quantity, line_total) VALUES (?, ?, ?, ?, ?)',
-            [created.insertId, item.name, (item.unitCents / 100).toFixed(2), item.quantity, (item.lineCents / 100).toFixed(2)],
-          );
+            const ids = [...quantities.keys()];
+            const [items] = await connection.execute<any[]>(
+              `SELECT id, name, price FROM menu_items WHERE menu_id = ? AND is_available = 1 AND id IN (${ids.map(() => '?').join(',')}) FOR UPDATE`,
+              [menu.id, ...ids],
+            );
+            if (items.length !== ids.length) throw new BadRequestException('Um ou mais produtos já não estão disponíveis. Atualiza o menu e tenta novamente.');
+            const snapshots = items.map(item => {
+              const quantity = quantities.get(Number(item.id))!;
+              const unitCents = Math.round(Number(item.price) * 100);
+              return { name: String(item.name), quantity, unitCents, lineCents: unitCents * quantity };
+            });
+            const totalCents = snapshots.reduce((sum, item) => sum + item.lineCents, 0);
+            const code = this.createOrderCode();
+            const [created] = await connection.execute<any>(
+              `INSERT INTO orders (menu_id, menu_name, company_owner_id, order_code, tracking_token_hash,
+               customer_name, customer_phone, fulfillment, delivery_address, total, currency,
+               payment_type, payment_method_id, payment_method_label, proof_path)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [menu.id, menu.name, ownerId, code, tokenHash, input.customer_name.trim(), input.customer_phone.trim(),
+                input.fulfillment, input.fulfillment === 'DELIVERY' ? input.delivery_address!.trim() : null,
+                (totalCents / 100).toFixed(2), menu.currency ?? 'AOA', input.payment_type, paymentMethodId, paymentMethodLabel, proofPath],
+            );
+            for (const item of snapshots) {
+              await connection.execute(
+                'INSERT INTO order_items (order_id, item_name, unit_price, quantity, line_total) VALUES (?, ?, ?, ?, ?)',
+                [created.insertId, item.name, (item.unitCents / 100).toFixed(2), item.quantity, (item.lineCents / 100).toFixed(2)],
+              );
+            }
+            return { id: Number(created.insertId), code };
+          });
+        } catch (error) {
+          const databaseError = error as { code?: string; message?: string; sqlMessage?: string };
+          const duplicateOrderCode = databaseError.code === 'ER_DUP_ENTRY'
+            && (databaseError.sqlMessage ?? databaseError.message ?? '').includes('uq_orders_code');
+          if (!duplicateOrderCode || attempt === 9) throw error;
         }
-        return { id: Number(created.insertId), code };
-      });
+      }
+      if (!order) throw new Error('Não foi possível gerar uma referência para o pedido.');
       return { data: { code: order.code, tracking_token: trackingToken } };
     } catch (error) {
       if (proofPath) await this.uploads.removeOrderProof(proofPath);
@@ -253,7 +264,7 @@ export class OrdersController {
   }
 
   private createOrderCode() {
-    const bytes = randomBytes(8);
+    const bytes = randomBytes(4);
     return [...bytes].map(byte => codeAlphabet[byte & 31]).join('');
   }
 }

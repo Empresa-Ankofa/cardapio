@@ -32,6 +32,8 @@ Para substituir os dados de pagamento em texto livre por métodos estruturados, 
 
 Para ativar pagamentos em dinheiro, faz uma cópia de segurança e executa `add-cash-payment.sql` uma única vez, depois de `add-orders-and-staff.sql` e `add-company-payment-methods.sql`, antes de atualizar a API. A migração adiciona a preferência do restaurante, identifica a modalidade do pedido e permite pedidos sem comprovativo; pedidos existentes ficam como transferências. Não a executes novamente.
 
+Para encurtar as novas referências dos pedidos, executa `short-order-codes.sql` uma única vez antes de atualizar a API. A migração conserva referências antigas e permite guardar as novas referências de quatro caracteres sem espaços de preenchimento. Não a executes novamente.
+
 Para ativar pagamentos de upgrades e a equipa administrativa, faz uma cópia de segurança e executa `add-platform-commerce-admin.sql` uma única vez, depois de `add-staff-permissions.sql` e antes de atualizar a API. A migração acrescenta `PLATFORM_STAFF`, permissões por tela, convites da plataforma, métodos de pagamento globais e campos opcionais de valor/comprovativo nas solicitações existentes. Em produção, executa apenas as migrações que ainda não foram aplicadas; nenhuma destas migrações com `ALTER TABLE` pode ser repetida.
 
 Os convites de restaurante e da plataforma dependem de SMTP configurado no backend. Os comprovativos de pedidos e upgrades são guardados em `backend/private-uploads`, fora da pasta pública `/uploads`; inclui essa pasta nas cópias de segurança e restringe o acesso ao servidor.

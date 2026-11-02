@@ -89,7 +89,7 @@ Pedidos `POST`, `PUT`, `PATCH` e `DELETE` são registados automaticamente, inclu
 
 As páginas de relatório podem ser impressas ou guardadas como PDF pelo navegador; a impressão inclui logótipo/nome do restaurante, tipo e período do relatório, data/hora de impressão e nome do utilizador que imprimiu.
 
-O código curto é uma referência para o balcão, não uma credencial. O token aleatório do link é a autorização para consultar o pedido. Os comprovativos nunca são servidos pela pasta pública `/uploads`.
+O código aleatório de quatro caracteres é uma referência para o balcão, não uma credencial. O token aleatório longo do link é a autorização para consultar o pedido. Os comprovativos nunca são servidos pela pasta pública `/uploads`.
 
 ## Erros principais
 
