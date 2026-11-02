@@ -207,28 +207,68 @@ export class OrdersController {
     @Query('status') status?: string,
     @Query('payment_status') paymentStatus?: string,
   ) {
-    const ownerId = this.requireOrderAccess(request);
-    const allowed = ['PENDING', 'APPROVED', 'REJECTED', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED'];
-    if (status && !allowed.includes(status)) throw new BadRequestException('Filtro de estado inválido.');
-    if (paymentStatus && !['UNPAID', 'PAID'].includes(paymentStatus)) throw new BadRequestException('Filtro de pagamento inválido.');
-    const conditions = ['orders.company_owner_id = ?'];
-    const values: (number | string)[] = [ownerId];
-    if (status) { conditions.push('orders.status = ?'); values.push(status); }
-    if (paymentStatus) { conditions.push('orders.payment_status = ?'); values.push(paymentStatus); }
-    const data = await this.db.rows(
-      `SELECT orders.id, orders.order_code, orders.menu_name, orders.customer_name, orders.customer_phone,
+    console.log('🔍 [GET /orders] Iniciando requisição');
+    console.log('📝 Query params:', { status, paymentStatus });
+    console.log('👤 User:', { id: request.user.id, role: request.user.role });
+    
+    try {
+      const ownerId = this.requireOrderAccess(request);
+      console.log('✅ Owner ID validado:', ownerId);
+      
+      const allowed = ['PENDING', 'APPROVED', 'REJECTED', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED'];
+      if (status && !allowed.includes(status)) throw new BadRequestException('Filtro de estado inválido.');
+      if (paymentStatus && !['UNPAID', 'PAID'].includes(paymentStatus)) throw new BadRequestException('Filtro de pagamento inválido.');
+      
+      const conditions = ['orders.company_owner_id = ?'];
+      const values: (number | string)[] = [ownerId];
+      if (status) { conditions.push('orders.status = ?'); values.push(status); }
+      if (paymentStatus) { conditions.push('orders.payment_status = ?'); values.push(paymentStatus); }
+      
+      console.log('🔨 SQL Conditions:', conditions);
+      console.log('📊 SQL Values:', values);
+      
+      const query = `SELECT orders.id, orders.order_code, orders.menu_name, orders.customer_name, orders.customer_phone,
         orders.fulfillment, orders.delivery_address, orders.table_reference, orders.payment_type,
         orders.payment_status, orders.paid_method, orders.paid_at, orders.payment_method_label,
         paid_user.name AS paid_by_name,
-        total, currency, status, rejection_reason, created_at, updated_at,
-        (proof_path IS NOT NULL) AS has_proof,
+        orders.total, orders.currency, orders.status, orders.rejection_reason, orders.created_at, orders.updated_at,
+        (orders.proof_path IS NOT NULL) AS has_proof,
         (SELECT GROUP_CONCAT(CONCAT(oi.quantity, ' x ', oi.item_name) ORDER BY oi.id SEPARATOR ', ')
          FROM order_items oi WHERE oi.order_id = orders.id) AS items_summary
         FROM orders LEFT JOIN users paid_user ON paid_user.id = orders.paid_by
-        WHERE ${conditions.join(' AND ')} ORDER BY orders.created_at DESC LIMIT 200`,
-      values,
-    );
-    return { data };
+        WHERE ${conditions.join(' AND ')} ORDER BY orders.created_at DESC LIMIT 200`;
+      
+      console.log('🚀 Executando query SQL...');
+      
+      const data = await this.db.rows(query, values);
+      
+      console.log('✅ Query executada com sucesso!');
+      console.log('📦 Registos obtidos:', data.length);
+      
+      return { data };
+    } catch (error) {
+      console.error('❌ ERRO em GET /orders:', error);
+      console.error('📌 Stack trace:', (error as Error).stack);
+      
+      if (error instanceof BadRequestException || error instanceof UnauthorizedException) {
+        console.error('⚠️ BadRequestException/UnauthorizedException lançada:', (error as Error).message);
+        throw error;
+      }
+      
+      console.error('🔥 Erro inesperado:', {
+        message: (error as Error).message,
+        name: (error as Error).name,
+        code: (error as any)?.code,
+        errno: (error as any)?.errno,
+        sqlState: (error as any)?.sqlState,
+        sqlMessage: (error as any)?.sqlMessage,
+      });
+      
+      throw new HttpException(
+        `Erro interno: ${(error as Error).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   @Get('orders/:id/proof')

@@ -42,27 +42,85 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy() { await this.pool.end(); }
 
   async rows<T extends RowDataPacket = RowDataPacket>(sql: string, values: SqlValue[] = []): Promise<T[]> {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(sql, values);
-    return rows as T[];
+    try {
+      console.log('📌 [DB.rows] Executando query:', sql);
+      console.log('📊 [DB.rows] Valores:', values);
+      console.time('[DB.rows] Tempo de execução');
+      
+      const [rows] = await this.pool.execute<RowDataPacket[]>(sql, values);
+      
+      console.timeEnd('[DB.rows] Tempo de execução');
+      console.log('✅ [DB.rows] Sucesso! Registos retornados:', rows.length);
+      
+      return rows as T[];
+    } catch (error) {
+      console.error('❌ [DB.rows] ERRO:', error);
+      console.error('📌 SQL:', sql);
+      console.error('📊 Valores:', values);
+      console.error('⚠️ Detalhes do erro:', {
+        message: (error as Error).message,
+        code: (error as any)?.code,
+        errno: (error as any)?.errno,
+        sqlState: (error as any)?.sqlState,
+        sqlMessage: (error as any)?.sqlMessage,
+      });
+      throw error;
+    }
   }
 
   async execute(sql: string, values: SqlValue[] = []) {
-    const [result] = await this.pool.execute<ResultSetHeader>(sql, values);
-    return result;
+    try {
+      console.log('📌 [DB.execute] Executando:', sql);
+      console.log('📊 [DB.execute] Valores:', values);
+      console.time('[DB.execute] Tempo de execução');
+      
+      const [result] = await this.pool.execute<ResultSetHeader>(sql, values);
+      
+      console.timeEnd('[DB.execute] Tempo de execução');
+      console.log('✅ [DB.execute] Sucesso!', { affectedRows: result.affectedRows, insertId: result.insertId });
+      
+      return result;
+    } catch (error) {
+      console.error('❌ [DB.execute] ERRO:', error);
+      console.error('📌 SQL:', sql);
+      console.error('📊 Valores:', values);
+      console.error('⚠️ Detalhes:', {
+        message: (error as Error).message,
+        code: (error as any)?.code,
+        errno: (error as any)?.errno,
+        sqlState: (error as any)?.sqlState,
+        sqlMessage: (error as any)?.sqlMessage,
+      });
+      throw error;
+    }
   }
 
   async transaction<T>(work: (connection: PoolConnection) => Promise<T>): Promise<T> {
     const connection = await this.pool.getConnection();
     try {
+      console.log('🔄 [DB.transaction] Iniciando transação');
       await connection.beginTransaction();
+      console.log('✅ [DB.transaction] beginTransaction() chamado');
+      
       const result = await work(connection);
+      
+      console.log('💾 [DB.transaction] Fazendo commit...');
       await connection.commit();
+      console.log('✅ [DB.transaction] Commit bem-sucedido!');
+      
       return result;
     } catch (error) {
-      await connection.rollback();
+      console.error('❌ [DB.transaction] ERRO - Rollback iniciado:', error);
+      try {
+        await connection.rollback();
+        console.log('✅ [DB.transaction] Rollback bem-sucedido');
+      } catch (rollbackError) {
+        console.error('❌ [DB.transaction] ERRO no rollback:', rollbackError);
+      }
       throw error;
     } finally {
       connection.release();
+      console.log('🔄 [DB.transaction] Conexão liberada');
     }
   }
 }
