@@ -4,7 +4,7 @@ SaaS de demonstração para criar, gerir e publicar cardápios digitais com URL 
 
 ## Funcionalidades
 
-- Registo de proprietário só após confirmação de email; senha com bcrypt e sessão JWT.
+- Criação de contas OWNER reservada ao admin da plataforma; senha com bcrypt e sessão JWT.
 - Recuperação de palavra-passe por email SMTP com token de uso único e validade de 20 minutos.
 - Subscrição Free automática e limite de 3 menus aplicado numa transação MySQL.
 - Criação, edição, publicação e remoção de menus; gestão de categorias e produtos.
@@ -50,7 +50,7 @@ Node.js 20.19+ ou 22.12+ (LTS recomendado), npm e MySQL 8.0+. Não utiliza Docke
 
 3. Edita `backend/.env` com os dados locais do MySQL. Define `JWT_SECRET` com pelo menos 32 caracteres e substitui a senha de exemplo do administrador. `PUBLIC_API_URL` pode ser definido para a origem pública da API; por omissão usa `http://localhost:3000`. Copia `PLATFORM_WHATSAPP_NUMBER` e `PLATFORM_CONTACT_EMAIL` de `backend/contact-settings.example` para `backend/.env`; usa o WhatsApp em formato internacional, apenas com dígitos. Para recuperação de senha, configura também as variáveis de `backend/mail-settings.example` no ambiente do backend. Não publiques ficheiros `.env` nem senhas.
 
-4. Configura o SMTP em `backend/.env` a partir de `backend/mail-settings.example` para envio dos links de confirmação e recuperação de senha. Define `FRONTEND_URL` com a origem pública do frontend para os links abrirem no endereço correto.
+4. Configura o SMTP em `backend/.env` a partir de `backend/mail-settings.example` para envio dos links de recuperação de senha e convites de equipa. Define `FRONTEND_URL` com a origem pública do frontend para os links abrirem no endereço correto.
 
 5. Instala e inicia a API:
 
@@ -76,9 +76,9 @@ Para envio SMTP pelo cPanel, configura no Node.js Setup `SMTP_HOST`, `SMTP_PORT`
 
 ## Utilização
 
-Em “Criar conta”, indica os teus dados e abre o link enviado por email; a confirmação cria a conta OWNER e o plano Free e inicia a sessão. O link expira em 24 horas. Se expirar, inicia sessão com os dados usados no registo para receber um novo link. No login, “Esqueci-me da palavra-passe” envia um link válido por 20 minutos. Em “Perfil e empresa” podes atualizar nome, logótipo e foto. Cria menus, carrega imagens, adiciona produtos e publica.
+Contas OWNER e restaurantes são criados pela administração em `/admin/users`, com o plano Free atribuído automaticamente e sem email de confirmação. A senha inicial é definida pelo admin e deve ser partilhada diretamente com o proprietário. No login, “Esqueci-me da palavra-passe” continua a enviar um link válido por 20 minutos. Novas senhas aceitam no mínimo 4 caracteres. Em “Perfil e empresa” podes atualizar nome, logótipo e foto. Cria menus, carrega imagens, adiciona produtos e publica.
 
-Após o envio da confirmação, o email aparece a cinzento e só de leitura, com indicação para abrir a caixa de email. O endereço público do menu também é só de   leitura e acompanha o nome automaticamente, sem acentos ou caracteres especiais. Ao mudar o nome de um menu existente e guardar, o link público muda; volta a descarregar e partilhar o QR Code atualizado.
+O endereço público do menu é só de leitura e acompanha o nome automaticamente, sem acentos ou caracteres especiais. Ao mudar o nome de um menu existente e guardar, o link público muda; volta a descarregar e partilhar o QR Code atualizado.
 
 Após criar um menu, a lista “Os meus menus” é atualizada sem redirecionamento. Usa o botão “Produtos” no cartão do menu para adicionar produtos quando quiseres.
 
@@ -110,7 +110,7 @@ O conjunto automatizado atual tem testes unitários para o limite, endpoint de s
 - A sessão fica em `localStorage` para sobreviver a reloads e é revalidada em `/auth/me`; XSS pode expor tokens, por isso em produção deve migrar para cookie `HttpOnly`, `Secure` e `SameSite`.
 - Os uploads são locais ao servidor; não há armazenamento externo, processamento/redimensionamento ou backup automático.
 - A ativação do upgrade é manual; não existe pagamento.
-- Confirmação de registo e recuperação de senha dependem do SMTP; a base precisa das tabelas `pending_registrations` e `password_reset_tokens`.
+- Recuperação de senha e convites de equipa dependem do SMTP e da tabela `password_reset_tokens`; `pending_registrations` é uma tabela legada não utilizada pela aplicação.
 - A limitação básica de login mantém contadores em memória e não substitui proteção de produção distribuída.
 - Não há refresh token, auditoria administrativa ou política de retenção; a recuperação depende da disponibilidade e dos limites SMTP do alojamento.
 - Não foi possível validar operações contra MySQL neste ambiente se o serviço/cliente não estiver instalado e ativo.

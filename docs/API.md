@@ -1,15 +1,12 @@
 # API REST
 
-Prefixo local: `http://localhost:3000/api`. Sucesso usa `{ "data": ... }`; erros usam `{ "statusCode", "code", "message" }`. Endpoints protegidos recebem `Authorization: Bearer <accessToken>`. Registo público cria sempre OWNER.
+Prefixo local: `http://localhost:3000/api`. Sucesso usa `{ "data": ... }`; erros usam `{ "statusCode", "code", "message" }`. Endpoints protegidos recebem `Authorization: Bearer <accessToken>`. A criação de contas OWNER está reservada à administração da plataforma.
 
 - `GET /` — verificação simples de saúde; responde `{ "data": { "status": "ok" } }`.
 
 ## Autenticação
 
-- `POST /auth/register` — `{ "name": "Ana", "company_name": "Restaurante da Ana", "email": "ana@example.com", "password": "senha-com-10-caracteres" }`; envia um link de confirmação. A conta ainda não é criada.
-- `POST /auth/register/verify` — `{ "token": "<token-do-link>" }`; confirma o email e então cria a conta, o perfil comercial e o plano Free; devolve sessão JWT.
-- `POST /auth/register/resend` — `{ "email": "ana@example.com" }`; envia novamente o link para inscrições pendentes, com resposta genérica.
-- `POST /auth/login` — `{ "email": "ana@example.com", "password": "..." }`; devolve `{ "data": { "user", "accessToken" } }`. Se a inscrição ainda estiver pendente e a palavra-passe estiver correta, envia um novo link e devolve `verificationRequired: true`.
+- `POST /auth/login` — `{ "email": "ana@example.com", "password": "..." }`; devolve `{ "data": { "user", "accessToken" } }`.
 - `POST /auth/logout` — autenticado; regista o fim da sessão.
 - `GET /auth/me` — identidade autenticada, sem hash de senha.
 - `PATCH /auth/profile` — atualização parcial: aceita `company_name`, `offers_delivery` e, opcionalmente, `payment_methods` numa única transação; apenas OWNER pode alterar estas definições.
@@ -21,11 +18,11 @@ Prefixo local: `http://localhost:3000/api`. Sucesso usa `{ "data": ... }`; erros
 - `POST /auth/admin/staff/invitations` — `{ "email": "membro@example.com", "permissions": ["requests"] }`; apenas ADMIN principal, envia convite válido por 48 horas.
 - `POST /auth/admin/staff/accept` — `{ "token": "...", "name": "...", "password": "..." }`; cria conta `PLATFORM_STAFF` com permissões do convite.
 - `GET /auth/admin/staff`, `PATCH /auth/admin/staff/:id/permissions`, `DELETE /auth/admin/staff/:id` — gerir membros da plataforma; apenas ADMIN principal.
-- `POST /auth/change-password` — `{ "current_password": "senha-atual", "new_password": "nova-senha-com-10-caracteres" }`; exige sessão autenticada e senha atual correta.
+- `POST /auth/change-password` — `{ "current_password": "senha-atual", "new_password": "nova-senha" }`; exige sessão autenticada e senha atual correta. Novas senhas aceitam no mínimo 4 caracteres.
 - `POST /auth/forgot-password` — `{ "email": "ana@example.com" }`; sempre devolve uma resposta genérica para não revelar se a conta existe. Se a conta estiver ativa e SMTP estiver configurado, envia um link válido por 20 minutos.
-- `POST /auth/reset-password` — `{ "token": "<token-do-link>", "password": "nova-senha-com-10-caracteres" }`; usa o token uma vez e invalida os outros links dessa conta.
+- `POST /auth/reset-password` — `{ "token": "<token-do-link>", "password": "nova-senha" }`; usa o token uma vez, aceita no mínimo 4 caracteres e invalida os outros links dessa conta.
 
-O link de confirmação expira em 24 horas e só pode ser utilizado uma vez. Um link expirado pode ser renovado ao iniciar sessão com os dados da inscrição pendente. O email é enviado por SMTP configurado no ambiente do backend. A resposta do pedido de recuperação não revela se o email existe.
+`GET /public/contact` devolve os contactos configurados em `PLATFORM_WHATSAPP_NUMBER` e `PLATFORM_CONTACT_EMAIL`. O pedido público de criação de conta não cria utilizadores; a interface apresenta esses contactos. A recuperação de senha continua a enviar um link por SMTP, e a resposta não revela se o email existe.
 
 ## Imagens
 
@@ -66,6 +63,7 @@ Todos os endpoints de gestão validam o proprietário no servidor. A criação d
 O ADMIN principal tem acesso total. `PLATFORM_STAFF` acede apenas às telas atribuídas (`users`, `plans`, `requests`, `reports`, `activity`); a equipa administrativa só pode ser gerida pelo ADMIN principal.
 
 - `GET /admin/dashboard`, `GET /admin/users`.
+- `POST /admin/users` — apenas ADMIN ou PLATFORM_STAFF com permissão `users`; recebe `{ "name", "company_name", "email", "password" }`, cria uma conta OWNER ativa com perfil de restaurante e subscrição Free numa transação, sem email de confirmação. A senha deve ter pelo menos 4 caracteres e nunca é devolvida na resposta.
 - `PATCH /admin/users/:id/status` — `{ "status": "BLOCKED" }` ou ACTIVE; bloqueio próprio e do último administrador são recusados.
 - `GET /admin/plans`, `POST /admin/plans`, `PATCH /admin/plans/:id`.
 - `GET /admin/payment-methods`, `PATCH /admin/payment-methods` — configurar métodos de recebimento para upgrades.

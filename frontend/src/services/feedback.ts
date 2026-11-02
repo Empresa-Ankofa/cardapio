@@ -61,13 +61,22 @@ export const feedback = {
     return result.isConfirmed ? String(result.value ?? '') : null
   },
 
-  async contactOptions(options: { title: string; text: string; whatsapp?: string | null; email?: string | null; message: string }) {
+  async contactOptions(options: { title: string; text: string; phone?: string | null; whatsapp?: string | null; email?: string | null; message: string }) {
     const content = document.createElement('div')
     const description = document.createElement('p')
     description.textContent = options.text
     content.append(description)
     const actions = document.createElement('div')
     actions.className = 'swal-contact-actions'
+
+    const phone = options.phone?.trim().replace(/[^\d+]/g, '')
+    if (phone) {
+      const link = document.createElement('a')
+      link.className = 'button outline'
+      link.href = `tel:${phone}`
+      link.textContent = 'Ligar'
+      actions.append(link)
+    }
 
     const number = options.whatsapp?.replace(/\D/g, '')
     if (number) {
@@ -90,7 +99,7 @@ export const feedback = {
 
     if (!actions.childElementCount) {
       const hint = document.createElement('p')
-      hint.textContent = 'A equipa ainda não configurou os contactos. Podes acompanhar o pedido em “As minhas solicitações”.'
+      hint.textContent = 'Os contactos da equipa ainda não estão configurados. Tenta novamente mais tarde.'
       content.append(hint)
     } else content.append(actions)
 

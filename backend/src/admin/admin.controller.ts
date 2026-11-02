@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Controller, ForbiddenException, Get, Param, ParseIntPipe, Patch, Post, Body, Req, Res, UseGuards } from '@nestjs/common';
-import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import bcrypt from 'bcryptjs';
 import type { Request, Response } from 'express';
 import { AdminGuard, AuthGuard } from '../common/auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -30,6 +31,12 @@ class DecisionDto {
   @ValidateIf((decision: DecisionDto) => decision.status === 'REJECTED' || Boolean(decision.admin_note?.trim())) @IsString() @MinLength(3) @MaxLength(1000) admin_note?: string;
 }
 class StatusDto { @IsIn(['ACTIVE', 'BLOCKED']) status!: 'ACTIVE' | 'BLOCKED'; }
+class CreateOwnerDto {
+  @IsString() @MinLength(2) @MaxLength(120) name!: string;
+  @IsString() @MinLength(2) @MaxLength(160) company_name!: string;
+  @IsEmail() @MaxLength(190) email!: string;
+  @IsString() @MinLength(4) @MaxLength(100) password!: string;
+}
 
 @Controller('admin')
 @UseGuards(AuthGuard, AdminGuard)
@@ -57,6 +64,34 @@ export class AdminController {
        LEFT JOIN plans p ON p.id = s.plan_id LEFT JOIN menus m ON m.user_id = u.id
        GROUP BY u.id, p.name ORDER BY u.created_at DESC`,
     ) };
+  }
+
+  @Post('users')
+  async createOwner(@Body() input: CreateOwnerDto) {
+    const email = input.email.toLowerCase().trim();
+    const name = input.name.trim();
+    const companyName = input.company_name.trim();
+    const passwordHash = await bcrypt.hash(input.password, 12);
+    try {
+      const id = await this.db.transaction(async (connection) => {
+        const [plans] = await connection.execute<any[]>(
+          "SELECT id FROM plans WHERE slug = 'free' AND is_active = 1 LIMIT 1",
+        );
+        if (!plans[0]) throw new BadRequestException('O plano Free não está configurado.');
+        const [inserted] = await connection.execute<any>(
+          "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'OWNER')",
+          [name, email, passwordHash],
+        );
+        const userId = inserted.insertId as number;
+        await connection.execute('INSERT INTO user_subscriptions (user_id, plan_id) VALUES (?, ?)', [userId, plans[0].id]);
+        await connection.execute('INSERT INTO company_profiles (user_id, company_name) VALUES (?, ?)', [userId, companyName]);
+        return userId;
+      });
+      return { data: { id, name, email, company_name: companyName, role: 'OWNER', status: 'ACTIVE' } };
+    } catch (error: any) {
+      if (error?.code === 'ER_DUP_ENTRY') throw new ConflictException('Este email já está associado a uma conta.');
+      throw error;
+    }
   }
 
   @Patch('users/:id/status')
