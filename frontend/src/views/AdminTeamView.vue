@@ -61,13 +61,14 @@ onMounted(load)
     <div class="page-title-row"><div><span class="kicker">CONTROLO DE ACESSO</span><h1>Equipa da plataforma</h1><p class="muted">Convida membros e escolhe a que áreas da administração podem aceder.</p></div></div>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <form class="admin-invite-form" @submit.prevent="invite">
-      <label>Email do membro<input v-model.trim="email" type="email" required maxlength="190" autocomplete="email" placeholder="nome@exemplo.com" /></label>
+      <div class="admin-invite-heading"><span class="admin-invite-icon"><MailPlus :size="18" /></span><div><h2>Convidar membro</h2><p>O convite será enviado por email. As permissões podem ser alteradas depois.</p></div></div>
+      <label class="admin-invite-email">Email do membro<input v-model.trim="email" type="email" required maxlength="190" autocomplete="email" placeholder="nome@exemplo.com" /></label>
       <fieldset class="admin-permission-picker"><legend>Permissões iniciais</legend><label v-for="option in permissionOptions" :key="option.id"><input v-model="invitationPermissions" type="checkbox" :value="option.id" /> {{ option.label }}</label></fieldset>
-      <button class="button primary" :disabled="sending"><MailPlus :size="16" /> {{ sending ? 'A enviar…' : 'Enviar convite' }}</button>
+      <button class="button primary admin-invite-submit" :disabled="sending"><MailPlus :size="16" /> {{ sending ? 'A enviar…' : 'Enviar convite' }}</button>
     </form>
     <div class="section-heading"><div><span class="kicker">MEMBROS COM ACESSO</span><h2>Equipa</h2></div><span class="status-pill active">{{ members.length }}</span></div>
     <div v-if="loading" class="loading-state">A carregar equipa…</div>
     <div v-else-if="!members.length" class="empty-state compact-empty"><span class="empty-mark"><Users :size="20" /></span><h3>A equipa administrativa está vazia.</h3><p>Os membros convidados aparecem aqui quando aceitarem o convite.</p></div>
-    <div v-else class="admin-team-list"><article v-for="member in members" :key="member.id" class="admin-team-row"><header><span class="staff-avatar"><ShieldCheck :size="16" /></span><div><b>{{ member.name }}</b><small>{{ member.email }}</small></div><button class="icon-button danger-hover" :aria-label="`Remover ${member.name}`" title="Remover acesso" @click="remove(member)"><Trash2 :size="16" /></button></header><div class="admin-team-permissions"><label v-for="option in permissionOptions" :key="option.id"><input v-model="member.admin_permissions" type="checkbox" :value="option.id" :disabled="savingId === member.id" @change="savePermissions(member)" /> {{ option.label }}</label></div></article></div>
+    <div v-else class="admin-team-list"><article v-for="member in members" :key="member.id" class="admin-team-row"><header><span class="staff-avatar"><ShieldCheck :size="16" /></span><div class="admin-team-identity"><b>{{ member.name }}</b><small>{{ member.email }}</small></div><button class="icon-button danger-hover" :aria-label="`Remover ${member.name}`" title="Remover acesso" @click="remove(member)"><Trash2 :size="16" /></button></header><div class="admin-team-permissions"><label v-for="option in permissionOptions" :key="option.id"><input v-model="member.admin_permissions" type="checkbox" :value="option.id" :disabled="savingId === member.id" @change="savePermissions(member)" /> {{ option.label }}</label></div></article></div>
   </section>
 </template>

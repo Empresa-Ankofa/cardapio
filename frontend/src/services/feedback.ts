@@ -1,4 +1,6 @@
 import Swal from 'sweetalert2'
+import { h, render, type Component } from 'vue'
+import { Mail, MessageCircle, Phone } from '@lucide/vue'
 
 const toast = Swal.mixin({
   toast: true,
@@ -16,7 +18,7 @@ export const feedback = {
 
   async undo(title: string, text: string, actionText = 'Desfazer') {
     const result = await toast.fire({
-      icon: 'success',
+      icon: 'info',
       title,
       text,
       showConfirmButton: true,
@@ -66,34 +68,64 @@ export const feedback = {
     const description = document.createElement('p')
     description.textContent = options.text
     content.append(description)
+    const contactDetails = document.createElement('div')
+    contactDetails.className = 'contact-details'
+    const iconHosts: HTMLElement[] = []
+
+    const appendDetail = (label: string, value: string) => {
+      const row = document.createElement('div')
+      row.className = 'contact-detail'
+      const name = document.createElement('span')
+      name.textContent = label
+      const detail = document.createElement('b')
+      detail.textContent = value
+      row.append(name, detail)
+      contactDetails.append(row)
+    }
+
+    const appendIcon = (link: HTMLAnchorElement, icon: Component) => {
+      const host = document.createElement('span')
+      host.className = 'contact-action-icon'
+      render(h(icon, { size: 17, strokeWidth: 2 }), host)
+      iconHosts.push(host)
+      link.append(host)
+    }
+
+    if (options.phone) appendDetail('Telefone', options.phone)
+    if (options.email) appendDetail('Email', options.email)
+    if (contactDetails.childElementCount) content.append(contactDetails)
+
     const actions = document.createElement('div')
     actions.className = 'swal-contact-actions'
 
     const phone = options.phone?.trim().replace(/[^\d+]/g, '')
     if (phone) {
       const link = document.createElement('a')
-      link.className = 'button outline'
+      link.className = 'button outline contact-action'
       link.href = `tel:${phone}`
-      link.textContent = 'Ligar'
+      appendIcon(link, Phone)
+      link.append(document.createTextNode('Ligar'))
       actions.append(link)
     }
 
     const number = options.whatsapp?.replace(/\D/g, '')
     if (number) {
       const link = document.createElement('a')
-      link.className = 'button primary'
+      link.className = 'button primary contact-action'
       link.href = `https://wa.me/${number}?text=${encodeURIComponent(options.message)}`
       link.target = '_blank'
       link.rel = 'noopener noreferrer'
-      link.textContent = 'Continuar no WhatsApp'
+      appendIcon(link, MessageCircle)
+      link.append(document.createTextNode('Continuar no WhatsApp'))
       actions.append(link)
     }
 
     if (options.email) {
       const link = document.createElement('a')
-      link.className = 'button outline'
+      link.className = 'button outline contact-action'
       link.href = `mailto:${options.email}?subject=${encodeURIComponent(options.title)}&body=${encodeURIComponent(options.message)}`
-      link.textContent = 'Enviar email'
+      appendIcon(link, Mail)
+      link.append(document.createTextNode('Enviar email'))
       actions.append(link)
     }
 
@@ -110,6 +142,7 @@ export const feedback = {
       showConfirmButton: false,
       showCloseButton: true,
       customClass: { popup: 'mesa-dialog' },
+      willClose: () => iconHosts.forEach(host => render(null, host)),
     })
   },
 }

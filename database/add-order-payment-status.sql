@@ -17,3 +17,4 @@ ALTER TABLE orders
 UPDATE orders
 SET payment_status = 'PAID', paid_method = 'TRANSFER', paid_by = reviewed_by, paid_at = COALESCE(updated_at, created_at)
 WHERE payment_type = 'TRANSFER' AND status IN ('APPROVED', 'PREPARING', 'READY', 'COMPLETED');
+

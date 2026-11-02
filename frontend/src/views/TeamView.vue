@@ -53,7 +53,7 @@ onMounted(load)
   <section class="page-content">
     <div class="page-title-row"><div><span class="kicker">ACESSO AO RESTAURANTE</span><h1>Equipa</h1><p class="muted">Convida pessoas para acompanhar e gerir os pedidos.</p></div></div>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <form class="invite-row" @submit.prevent="invite"><label>Email do funcionário<input v-model.trim="email" type="email" required maxlength="190" autocomplete="email" placeholder="nome@exemplo.com" /></label><button class="button primary" :disabled="busy"><MailPlus :size="16" /> {{ busy ? 'A enviar…' : 'Enviar convite' }}</button></form>
+    <form class="invite-row" @submit.prevent="invite"><div class="team-invite-heading"><span class="team-invite-icon"><MailPlus :size="17" /></span><div><b>Convidar funcionário</b><small>O convite chega por email e pode ser aceite com uma senha própria.</small></div></div><label>Email do funcionário<input v-model.trim="email" type="email" required maxlength="190" autocomplete="email" placeholder="nome@exemplo.com" /></label><button class="button primary" :disabled="busy"><MailPlus :size="16" /> {{ busy ? 'A enviar…' : 'Enviar convite' }}</button></form>
     <div class="section-heading"><div><span class="kicker">ACESSOS ATIVOS</span><h2>Funcionários</h2></div><span class="status-pill active">{{ staff.length }}</span></div>
     <div v-if="loading" class="loading-state">A carregar equipa…</div>
     <div v-else-if="!staff.length" class="empty-state compact-empty"><span class="empty-mark"><Users :size="20" /></span><h3>A equipa ainda está vazia.</h3><p>Envia um convite para dar acesso à gestão de pedidos.</p></div>
