@@ -31,6 +31,7 @@ Node.js 20.19+ ou 22.12+ (LTS recomendado), npm e MySQL 8.0+. Não utiliza Docke
 - `backend/`: API NestJS.
 - `database/schema.sql`: fonte oficial da estrutura e planos iniciais.
 - `docs/API.md`: endpoints e exemplos.
+- [docs/GUIA-UTILIZADOR.md](docs/GUIA-UTILIZADOR.md): manual detalhado para proprietários, gerentes, funcionários e clientes.
 
 ## Instalação local
 
