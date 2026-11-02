@@ -18,6 +18,7 @@ interface PublicMenu {
   address?: string
   currency?: string
   offers_delivery: boolean
+  accepts_cash: boolean
   payment_methods: PaymentMethod[]
   published_menus: { name: string; slug: string }[]
   categories: MenuCategory[]
@@ -39,6 +40,7 @@ const fulfillment = ref<'PICKUP' | 'DELIVERY'>('PICKUP')
 const deliveryAddress = ref('')
 const proof = ref<File | null>(null)
 const selectedPaymentMethodId = ref<number | null>(null)
+const selectedPaymentType = ref<'TRANSFER' | 'CASH'>('TRANSFER')
 let menuRequest = 0
 const visibleItems = computed(() => menu.value?.items.filter(item => selected.value === null || menu.value?.categories.find(category => category.id === selected.value)?.name === item.category_name) ?? [])
 const cartItems = computed(() => menu.value?.items.filter(item => (cart.value[item.id] ?? 0) > 0) ?? [])
@@ -59,19 +61,22 @@ async function copyPaymentValue(method: PaymentMethod) {
   catch { void feedback.error('Não foi possível copiar', 'Seleciona e copia os dados manualmente.') }
 }
 async function submitOrder() {
-  if (!menu.value || !proof.value || !selectedPaymentMethodId.value) {
-    orderError.value = 'Escolhe um método de pagamento e anexa o comprovativo.'
+  if (!menu.value || (selectedPaymentType.value === 'TRANSFER' && (!proof.value || !selectedPaymentMethodId.value))) {
+    orderError.value = 'Escolhe um método de pagamento e, para transferência, anexa o comprovativo.'
     return
   }
   sending.value = true
   orderError.value = ''
   try {
     const body = new FormData()
-    body.append('proof', proof.value)
+    body.append('payment_type', selectedPaymentType.value)
+    if (selectedPaymentType.value === 'TRANSFER') {
+      body.append('proof', proof.value!)
+      body.append('payment_method_id', String(selectedPaymentMethodId.value))
+    }
     body.append('customer_name', customerName.value.trim())
     body.append('customer_phone', customerPhone.value.trim())
     body.append('fulfillment', fulfillment.value)
-    body.append('payment_method_id', String(selectedPaymentMethodId.value))
     if (fulfillment.value === 'DELIVERY') body.append('delivery_address', deliveryAddress.value.trim())
     body.append('items', JSON.stringify(cartItems.value.map(item => ({ id: item.id, quantity: cart.value[item.id] }))))
     const result = await api<{ code: string; tracking_token: string }>(`/public/menus/${encodeURIComponent(menu.value.slug)}/orders`, { method: 'POST', body })
@@ -95,12 +100,14 @@ async function loadMenu(slug: string) {
   checkoutOpen.value = false
   proof.value = null
   selectedPaymentMethodId.value = null
+  selectedPaymentType.value = 'TRANSFER'
   orderError.value = ''
   try {
     const loadedMenu = await api<PublicMenu>(`/public/menus/${encodeURIComponent(slug)}`)
     if (request !== menuRequest) return
     menu.value = loadedMenu
     selectedPaymentMethodId.value = loadedMenu.payment_methods[0]?.id ?? null
+    selectedPaymentType.value = loadedMenu.payment_methods.length ? 'TRANSFER' : loadedMenu.accepts_cash ? 'CASH' : 'TRANSFER'
   } catch (cause) {
     if (request === menuRequest) error.value = (cause as Error).message
   } finally {
@@ -161,18 +168,21 @@ watch(() => String(route.params.slug ?? ''), slug => { void loadMenu(slug) }, { 
         <button class="icon-button close-modal" type="button" aria-label="Fechar" @click="checkoutOpen = false"><X :size="18" /></button><span class="kicker">CONFIRMAR PEDIDO</span><h2 id="checkout-title">O teu pedido</h2>
         <div class="checkout-items"><div v-for="item in cartItems" :key="item.id"><span>{{ cart[item.id] }} × {{ item.name }}</span><b>{{ money(Number(item.price) * cart[item.id]) }}</b></div><strong><span>Total</span><span>{{ money(cartTotal) }}</span></strong></div>
         <form class="checkout-form" @submit.prevent="submitOrder">
-          <fieldset v-if="menu.payment_methods.length" class="payment-method-options"><legend>Escolhe como vais pagar</legend>
-            <div v-for="method in menu.payment_methods" :key="method.id" class="payment-method-option"><label><input v-model.number="selectedPaymentMethodId" type="radio" name="payment_method" :value="method.id" required /><span><b>{{ method.label }}</b><small v-if="method.account_holder">Titular: {{ method.account_holder }}</small><code>{{ method.value }}</code></span></label><button type="button" class="icon-button" :aria-label="`Copiar dados de ${method.label}`" title="Copiar dados" @click="copyPaymentValue(method)"><Copy :size="15" /></button></div>
+          <fieldset v-if="menu.payment_methods.length || menu.accepts_cash" class="payment-method-options"><legend>Escolhe como vais pagar</legend>
+            <label v-if="menu.payment_methods.length" class="choice-row"><input v-model="selectedPaymentType" type="radio" name="payment_type" value="TRANSFER" /> Transferência</label>
+            <label v-if="menu.accepts_cash" class="choice-row"><input v-model="selectedPaymentType" type="radio" name="payment_type" value="CASH" /> Dinheiro {{ fulfillment === 'DELIVERY' ? 'na entrega' : 'no levantamento' }}</label>
+            <div v-if="selectedPaymentType === 'TRANSFER'" v-for="method in menu.payment_methods" :key="method.id" class="payment-method-option"><label><input v-model.number="selectedPaymentMethodId" type="radio" name="payment_method" :value="method.id" required /><span><b>{{ method.label }}</b><small v-if="method.account_holder">Titular: {{ method.account_holder }}</small><code>{{ method.value }}</code></span></label><button type="button" class="icon-button" :aria-label="`Copiar dados de ${method.label}`" title="Copiar dados" @click="copyPaymentValue(method)"><Copy :size="15" /></button></div>
+            <p v-if="selectedPaymentType === 'CASH'" class="checkout-note">O pagamento será feito {{ fulfillment === 'DELIVERY' ? 'quando receberes a encomenda' : 'no levantamento' }}.</p>
           </fieldset>
           <p v-else class="form-error">Este restaurante ainda não configurou métodos de pagamento.</p>
           <label>O teu nome<input v-model.trim="customerName" required minlength="2" maxlength="120" autocomplete="name" /></label>
           <label>Telefone ou WhatsApp<input v-model.trim="customerPhone" required minlength="5" maxlength="40" autocomplete="tel" /></label>
           <fieldset><legend>Como queres receber?</legend><label class="choice-row"><input v-model="fulfillment" type="radio" value="PICKUP" /> Levantar no restaurante</label><label v-if="menu.offers_delivery" class="choice-row"><input v-model="fulfillment" type="radio" value="DELIVERY" /> Entrega</label></fieldset>
           <label v-if="fulfillment === 'DELIVERY'">Morada de entrega<input v-model.trim="deliveryAddress" required maxlength="500" autocomplete="street-address" /></label>
-          <label>Comprovativo de transferência<input type="file" required accept="application/pdf,image/png,image/jpeg,image/webp" @change="selectProof" /><small>PDF, PNG, JPEG ou WebP · até 10 MB</small></label>
+          <label v-if="selectedPaymentType === 'TRANSFER'">Comprovativo de transferência<input type="file" required accept="application/pdf,image/png,image/jpeg,image/webp" @change="selectProof" /><small>PDF, PNG, JPEG ou WebP · até 10 MB</small></label>
           <p v-if="orderError" class="form-error" role="alert">{{ orderError }}</p>
-          <button class="button primary full" :disabled="sending || !menu.payment_methods.length || !selectedPaymentMethodId">{{ sending ? 'A enviar pedido…' : 'Enviar pedido' }}</button>
-          <p class="checkout-note">O restaurante vai confirmar o comprovativo antes de preparar o pedido.</p>
+          <button class="button primary full" :disabled="sending || (selectedPaymentType === 'TRANSFER' && (!menu.payment_methods.length || !selectedPaymentMethodId))">{{ sending ? 'A enviar pedido…' : 'Enviar pedido' }}</button>
+          <p class="checkout-note">{{ selectedPaymentType === 'CASH' ? 'O restaurante vai confirmar a encomenda; o pagamento fica para a entrega ou levantamento.' : 'O restaurante vai confirmar o comprovativo antes de preparar o pedido.' }}</p>
         </form>
       </section>
     </div>

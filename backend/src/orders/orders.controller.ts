@@ -24,7 +24,8 @@ class CreateOrderDto {
   @IsString() @MinLength(2) @MaxLength(120) customer_name!: string;
   @IsString() @MinLength(5) @MaxLength(40) customer_phone!: string;
   @IsString() @IsIn(['PICKUP', 'DELIVERY']) fulfillment!: string;
-  @Type(() => Number) @IsInt() @Min(1) payment_method_id!: number;
+  @IsString() @IsIn(['TRANSFER', 'CASH']) payment_type!: 'TRANSFER' | 'CASH';
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) payment_method_id?: number;
   @IsOptional() @IsString() @MaxLength(500) delivery_address?: string;
   @IsString() items!: string;
 }
@@ -66,7 +67,9 @@ export class OrdersController {
     @Body() input: CreateOrderDto,
     @UploadedFile() proof: Express.Multer.File,
   ) {
-    if (!proof) throw new BadRequestException('Anexa o comprovativo da transferência.');
+    const isTransfer = input.payment_type === 'TRANSFER';
+    if (isTransfer && (!proof || !input.payment_method_id)) throw new BadRequestException('Escolhe o método de transferência e anexa o comprovativo.');
+    if (!isTransfer && proof) throw new BadRequestException('Não anexes comprovativo para pagamento em dinheiro.');
     let requestedItems: RequestedItem[];
     try { requestedItems = JSON.parse(input.items); } catch { throw new BadRequestException('A lista de produtos é inválida.'); }
     if (!Array.isArray(requestedItems) || requestedItems.length < 1 || requestedItems.length > 30) {
@@ -85,13 +88,13 @@ export class OrdersController {
        WHERE m.slug = ? AND m.is_published = 1 AND u.status = 'ACTIVE' LIMIT 1`, [slug],
     ))[0]?.user_id);
     if (!ownerId) throw new BadRequestException('Este menu não está disponível para pedidos.');
-    const proofPath = await this.uploads.saveOrderProof(ownerId, proof);
+    const proofPath = isTransfer ? await this.uploads.saveOrderProof(ownerId, proof!) : null;
     const trackingToken = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(trackingToken).digest('hex');
     try {
       const order = await this.db.transaction(async (connection) => {
         const [menus] = await connection.execute<any[]>(
-          `SELECT m.id, m.name, m.user_id, cp.company_name, cp.offers_delivery, p.currency
+          `SELECT m.id, m.name, m.user_id, cp.company_name, cp.offers_delivery, cp.accepts_cash, p.currency
            FROM menus m JOIN users u ON u.id = m.user_id
            LEFT JOIN company_profiles cp ON cp.user_id = u.id
            LEFT JOIN user_subscriptions s ON s.user_id = u.id AND s.status = 'ACTIVE'
@@ -102,12 +105,21 @@ export class OrdersController {
         if (!menu || Number(menu.user_id) !== ownerId) throw new BadRequestException('Este menu já não está disponível.');
         if (input.fulfillment === 'DELIVERY' && !menu.offers_delivery) throw new BadRequestException('Este restaurante não disponibiliza entrega.');
         if (input.fulfillment === 'DELIVERY' && !input.delivery_address?.trim()) throw new BadRequestException('Indica a morada para entrega.');
-        const [paymentMethods] = await connection.execute<any[]>(
-          'SELECT id, label FROM company_payment_methods WHERE id = ? AND company_owner_id = ? LIMIT 1 FOR UPDATE',
-          [input.payment_method_id, ownerId],
-        );
-        const paymentMethod = paymentMethods[0];
-        if (!paymentMethod) throw new BadRequestException('Seleciona um método de pagamento disponível neste restaurante.');
+        let paymentMethodId: number | null = null;
+        let paymentMethodLabel: string;
+        if (isTransfer) {
+          const [paymentMethods] = await connection.execute<any[]>(
+            'SELECT id, label FROM company_payment_methods WHERE id = ? AND company_owner_id = ? LIMIT 1 FOR UPDATE',
+            [input.payment_method_id!, ownerId],
+          );
+          const paymentMethod = paymentMethods[0];
+          if (!paymentMethod) throw new BadRequestException('Seleciona um método de transferência disponível neste restaurante.');
+          paymentMethodId = Number(paymentMethod.id);
+          paymentMethodLabel = String(paymentMethod.label);
+        } else {
+          if (!menu.accepts_cash) throw new BadRequestException('Este restaurante não aceita pagamento em dinheiro.');
+          paymentMethodLabel = input.fulfillment === 'DELIVERY' ? 'Dinheiro na entrega' : 'Dinheiro no levantamento';
+        }
 
         const ids = [...quantities.keys()];
         const [items] = await connection.execute<any[]>(
@@ -125,11 +137,11 @@ export class OrdersController {
         const [created] = await connection.execute<any>(
           `INSERT INTO orders (menu_id, menu_name, company_owner_id, order_code, tracking_token_hash,
            customer_name, customer_phone, fulfillment, delivery_address, total, currency,
-           payment_method_id, payment_method_label, proof_path)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           payment_type, payment_method_id, payment_method_label, proof_path)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [menu.id, menu.name, ownerId, code, tokenHash, input.customer_name.trim(), input.customer_phone.trim(),
             input.fulfillment, input.fulfillment === 'DELIVERY' ? input.delivery_address!.trim() : null,
-            (totalCents / 100).toFixed(2), menu.currency ?? 'AOA', Number(paymentMethod.id), String(paymentMethod.label), proofPath],
+            (totalCents / 100).toFixed(2), menu.currency ?? 'AOA', input.payment_type, paymentMethodId, paymentMethodLabel, proofPath],
         );
         for (const item of snapshots) {
           await connection.execute(
@@ -141,7 +153,7 @@ export class OrdersController {
       });
       return { data: { code: order.code, tracking_token: trackingToken } };
     } catch (error) {
-      await this.uploads.removeOrderProof(proofPath);
+      if (proofPath) await this.uploads.removeOrderProof(proofPath);
       throw error;
     }
   }
@@ -151,7 +163,7 @@ export class OrdersController {
     if (!/^[a-f0-9]{64}$/i.test(token)) throw new BadRequestException('Link de acompanhamento inválido.');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const [order] = await this.db.rows(
-      `SELECT o.order_code, o.menu_name, o.fulfillment, o.total, o.currency, o.payment_method_label, o.status,
+      `SELECT o.order_code, o.menu_name, o.fulfillment, o.payment_type, o.total, o.currency, o.payment_method_label, o.status,
        o.rejection_reason, o.created_at, o.updated_at, cp.company_name
        FROM orders o LEFT JOIN company_profiles cp ON cp.user_id = o.company_owner_id
        WHERE o.tracking_token_hash = ? LIMIT 1`, [tokenHash],
@@ -171,8 +183,9 @@ export class OrdersController {
     const allowed = ['PENDING', 'APPROVED', 'REJECTED', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED'];
     if (status && !allowed.includes(status)) throw new BadRequestException('Filtro de estado inválido.');
     const data = await this.db.rows(
-      `SELECT id, order_code, menu_name, customer_name, customer_phone, fulfillment, delivery_address, payment_method_label,
+      `SELECT id, order_code, menu_name, customer_name, customer_phone, fulfillment, delivery_address, payment_type, payment_method_label,
         total, currency, status, rejection_reason, created_at, updated_at,
+        (proof_path IS NOT NULL) AS has_proof,
         (SELECT GROUP_CONCAT(CONCAT(oi.quantity, ' x ', oi.item_name) ORDER BY oi.id SEPARATOR ', ')
          FROM order_items oi WHERE oi.order_id = orders.id) AS items_summary
         FROM orders WHERE company_owner_id = ? ${status ? 'AND status = ?' : ''} ORDER BY created_at DESC LIMIT 200`,
@@ -189,6 +202,7 @@ export class OrdersController {
       'SELECT proof_path FROM orders WHERE id = ? AND company_owner_id = ? LIMIT 1', [id, ownerId],
     );
     if (!order) throw new BadRequestException('Pedido não encontrado.');
+    if (!order.proof_path) throw new BadRequestException('Este pedido não tem comprovativo de transferência.');
     const buffer = await this.uploads.readOrderProof(String(order.proof_path));
     const extension = String(order.proof_path).split('.').pop();
     const type = extension === 'pdf' ? 'application/pdf' : extension === 'png' ? 'image/png' : extension === 'webp' ? 'image/webp' : 'image/jpeg';

@@ -22,6 +22,7 @@ class PaymentMethodDto {
 class CompanyProfileDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(160) company_name?: string;
   @IsOptional() @Transform(({ value }) => transformBoolean(value)) @IsBoolean() offers_delivery?: boolean;
+  @IsOptional() @Transform(({ value }) => transformBoolean(value)) @IsBoolean() accepts_cash?: boolean;
   @IsOptional() @IsString() @MaxLength(500) payment_instructions?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => PaymentMethodDto) payment_methods?: PaymentMethodDto[];
 }
@@ -87,7 +88,7 @@ export class AuthController {
     const [user] = await this.db.rows(
         `SELECT u.id, u.name, u.email, u.password_hash, u.role, u.status, u.company_owner_id, u.admin_permissions,
          u.can_view_dashboard, u.can_manage_menus, u.can_manage_orders, u.can_view_reports, p.company_name,
-        p.logo_url AS company_logo_url, p.profile_image_url AS avatar_url, p.offers_delivery, p.payment_instructions
+         p.logo_url AS company_logo_url, p.profile_image_url AS avatar_url, p.offers_delivery, p.accepts_cash, p.payment_instructions
          FROM users u LEFT JOIN company_profiles p ON p.user_id = COALESCE(u.company_owner_id, u.id) WHERE u.email = ? LIMIT 1`,
       [input.email.toLowerCase().trim()],
     );
@@ -98,7 +99,7 @@ export class AuthController {
       throw new UnauthorizedException('Email ou senha incorretos.');
     }
     this.attempts.delete(ip);
-    return { data: await this.session({ id: user.id, name: user.name, email: user.email, role: user.role, admin_permissions: user.admin_permissions, company_owner_id: user.company_owner_id, can_view_dashboard: user.can_view_dashboard, can_manage_menus: user.can_manage_menus, can_manage_orders: user.can_manage_orders, can_view_reports: user.can_view_reports, company_name: user.company_name, company_logo_url: user.company_logo_url, avatar_url: user.avatar_url, offers_delivery: user.offers_delivery, payment_instructions: user.payment_instructions }) };
+    return { data: await this.session({ id: user.id, name: user.name, email: user.email, role: user.role, admin_permissions: user.admin_permissions, company_owner_id: user.company_owner_id, can_view_dashboard: user.can_view_dashboard, can_manage_menus: user.can_manage_menus, can_manage_orders: user.can_manage_orders, can_view_reports: user.can_view_reports, company_name: user.company_name, company_logo_url: user.company_logo_url, avatar_url: user.avatar_url, offers_delivery: user.offers_delivery, accepts_cash: user.accepts_cash, payment_instructions: user.payment_instructions }) };
   }
 
   @Post('logout')
@@ -169,11 +170,12 @@ export class AuthController {
   @UseGuards(AuthGuard)
   async updateProfile(@Body() input: CompanyProfileDto, @Req() request: Request & { user: any }) {
     if (request.user.role !== 'OWNER') throw new UnauthorizedException('Apenas o dono pode alterar as definições do restaurante.');
-    if (input.company_name === undefined && input.offers_delivery === undefined && input.payment_instructions === undefined && input.payment_methods === undefined) {
+    if (input.company_name === undefined && input.offers_delivery === undefined && input.accepts_cash === undefined && input.payment_instructions === undefined && input.payment_methods === undefined) {
       throw new BadRequestException('Indica pelo menos uma definição para atualizar.');
     }
     const companyName = input.company_name?.trim() || request.user.company_name || request.user.name;
     const offersDelivery = input.offers_delivery ?? Boolean(request.user.offers_delivery);
+    const acceptsCash = input.accepts_cash ?? Boolean(request.user.accepts_cash);
     const paymentInstructions = input.payment_instructions === undefined
       ? request.user.payment_instructions ?? null
       : input.payment_instructions?.trim() || null;
@@ -189,9 +191,9 @@ export class AuthController {
     await this.db.transaction(async (connection) => {
       await connection.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [request.user.id]);
       await connection.execute(
-        `INSERT INTO company_profiles (user_id, company_name, offers_delivery, payment_instructions) VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE company_name = VALUES(company_name), offers_delivery = VALUES(offers_delivery), payment_instructions = VALUES(payment_instructions)`,
-        [request.user.id, companyName, offersDelivery, paymentInstructions],
+        `INSERT INTO company_profiles (user_id, company_name, offers_delivery, accepts_cash, payment_instructions) VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE company_name = VALUES(company_name), offers_delivery = VALUES(offers_delivery), accepts_cash = VALUES(accepts_cash), payment_instructions = VALUES(payment_instructions)`,
+        [request.user.id, companyName, offersDelivery, acceptsCash, paymentInstructions],
       );
       if (methods) {
         await connection.execute('DELETE FROM company_payment_methods WHERE company_owner_id = ?', [request.user.id]);
@@ -204,7 +206,7 @@ export class AuthController {
         }
       }
     });
-    return { data: { company_name: companyName, offers_delivery: offersDelivery, payment_instructions: paymentInstructions } };
+    return { data: { company_name: companyName, offers_delivery: offersDelivery, accepts_cash: acceptsCash, payment_instructions: paymentInstructions } };
   }
 
   @Get('payment-methods')
@@ -432,7 +434,7 @@ export class AuthController {
     return { data: { message: 'Palavra-passe alterada com sucesso.' } };
   }
 
-  private async session(user: { id: number; name: string; email: string; role: string; admin_permissions?: string[] | string | null; company_owner_id?: number | null; can_view_dashboard?: boolean; can_manage_menus?: boolean; can_manage_orders?: boolean; can_view_reports?: boolean; company_name?: string | null; company_logo_url?: string | null; avatar_url?: string | null; offers_delivery?: boolean; payment_instructions?: string | null }) {
+  private async session(user: { id: number; name: string; email: string; role: string; admin_permissions?: string[] | string | null; company_owner_id?: number | null; can_view_dashboard?: boolean; can_manage_menus?: boolean; can_manage_orders?: boolean; can_view_reports?: boolean; company_name?: string | null; company_logo_url?: string | null; avatar_url?: string | null; offers_delivery?: boolean; accepts_cash?: boolean; payment_instructions?: string | null }) {
     const accessToken = await this.jwt.signAsync({ sub: user.id });
     const normalizedUser = { ...user };
     if (typeof user.admin_permissions === 'string') {
@@ -442,6 +444,7 @@ export class AuthController {
     if (user.can_manage_menus !== undefined) normalizedUser.can_manage_menus = Boolean(user.can_manage_menus);
     if (user.can_manage_orders !== undefined) normalizedUser.can_manage_orders = Boolean(user.can_manage_orders);
     if (user.can_view_reports !== undefined) normalizedUser.can_view_reports = Boolean(user.can_view_reports);
+    if (user.accepts_cash !== undefined) normalizedUser.accepts_cash = Boolean(user.accepts_cash);
     return { user: normalizedUser, accessToken };
   }
 

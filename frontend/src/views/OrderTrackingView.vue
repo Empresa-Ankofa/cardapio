@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router'
 import { api } from '../services/api'
 
 interface TrackedOrder {
-  order_code: string; menu_name: string; customer_name: string; fulfillment: 'PICKUP' | 'DELIVERY'; payment_method_label?: string | null
+  order_code: string; menu_name: string; customer_name: string; fulfillment: 'PICKUP' | 'DELIVERY'; payment_type: 'TRANSFER' | 'CASH'; payment_method_label?: string | null
   total: string; currency: string; status: string; rejection_reason?: string | null; created_at: string
   company_name?: string; items: { item_name: string; unit_price: string; quantity: number; line_total: string }[]
 }
@@ -14,7 +14,12 @@ const order = ref<TrackedOrder | null>(null)
 const error = ref('')
 const loading = ref(true)
 const labels: Record<string, string> = { PENDING: 'A aguardar análise do comprovativo', APPROVED: 'Pagamento validado', REJECTED: 'Pedido rejeitado', PREPARING: 'Em preparação', READY: 'Pronto para levantamento', COMPLETED: 'Concluído', CANCELLED: 'Cancelado' }
-const statusLabel = computed(() => order.value ? labels[order.value.status] ?? order.value.status : '')
+const statusLabel = computed(() => {
+  if (!order.value) return ''
+  if (order.value.payment_type === 'CASH' && order.value.status === 'PENDING') return 'A aguardar confirmação do restaurante'
+  if (order.value.payment_type === 'CASH' && order.value.status === 'APPROVED') return 'Encomenda confirmada'
+  return labels[order.value.status] ?? order.value.status
+})
 function money(value: string | number) { return new Intl.NumberFormat('pt-AO', { style: 'currency', currency: order.value?.currency ?? 'AOA', maximumFractionDigits: 2 }).format(Number(value)) }
 function date(value: string) { return new Intl.DateTimeFormat('pt-AO', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) }
 function printOrder() { window.print() }
@@ -44,7 +49,7 @@ onMounted(async () => {
       <p class="tracking-hint">Guarda esta referência. Podes mostrar este ecrã no balcão ou imprimir/guardar em PDF.</p>
       <div class="tracking-meta"><span><small>Pedido</small><b>{{ order.menu_name }}</b></span><span><small>Receção</small><b>{{ order.fulfillment === 'DELIVERY' ? 'Entrega' : 'Levantamento no restaurante' }}</b></span><span v-if="order.payment_method_label"><small>Pagamento</small><b>{{ order.payment_method_label }}</b></span><span><small>Enviado</small><b>{{ date(order.created_at) }}</b></span></div>
       <div class="tracking-items"><div v-for="item in order.items" :key="`${item.item_name}-${item.quantity}`"><span>{{ item.quantity }} × {{ item.item_name }}</span><b>{{ money(item.line_total) }}</b></div><strong><span>Total</span><span>{{ money(order.total) }}</span></strong></div>
-      <p v-if="order.status === 'PENDING'" class="tracking-next">O restaurante está a analisar o comprovativo. Atualiza esta página mais tarde para veres o estado.</p>
+      <p v-if="order.status === 'PENDING'" class="tracking-next">{{ order.payment_type === 'CASH' ? 'O restaurante está a analisar a tua encomenda. Atualiza esta página mais tarde para veres o estado.' : 'O restaurante está a analisar o comprovativo. Atualiza esta página mais tarde para veres o estado.' }}</p>
       <p v-if="order.status === 'REJECTED'" class="form-error">Motivo indicado pelo restaurante: {{ order.rejection_reason }}</p>
       <p v-if="order.status === 'READY'" class="tracking-next">O teu pedido está pronto. Apresenta a referência no balcão.</p>
       <button class="button primary full print-screen" @click="printOrder"><Printer :size="16" /> Imprimir / guardar em PDF</button>
