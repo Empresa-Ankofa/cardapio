@@ -80,7 +80,7 @@ Pedidos `POST`, `PUT`, `PATCH` e `DELETE` são registados automaticamente, inclu
 
 ## Menu público
 
-- `GET /public/menus/:slug` — sem token. Só devolve menus publicados de proprietários ativos; inclui categorias, produtos, contactos, imagens, moeda, disponibilidade de entrega e métodos públicos de pagamento, sem email ou outros dados privados.
+- `GET /public/menus/:slug` — sem token. Só devolve menus publicados de proprietários ativos; inclui categorias, produtos, contactos, imagens, moeda, disponibilidade de entrega, métodos públicos de pagamento e nomes/slugs dos menus publicados do mesmo restaurante, sem email ou outros dados privados.
 - `POST /public/menus/:slug/orders` — `multipart/form-data`: `customer_name`, `customer_phone`, `fulfillment` (`PICKUP` ou `DELIVERY`), `payment_method_id`, `delivery_address` quando aplicável, `items` como JSON `[{"id":1,"quantity":2}]` e `proof` em PDF/PNG/JPEG/WebP até 10 MB. O servidor verifica preços, disponibilidade e método de pagamento, guarda a escolha e o comprovativo em área privada e devolve um código aleatório curto e um token secreto de acompanhamento. A moeda é guardada como fotografia do momento do pedido.
 - `GET /public/orders/:token` — acompanha o pedido sem autenticação usando o token secreto; não expõe telefone, morada nem comprovativo.
 - `GET /orders?status=PENDING` — lista pedidos do restaurante para OWNER ou STAFF.

@@ -29,6 +29,11 @@ export class PublicMenuController {
        WHERE company_owner_id = (SELECT user_id FROM menus WHERE slug = ? LIMIT 1)
        ORDER BY sort_order, id`, [slug],
     );
-    return { data: { ...menu, payment_methods: paymentMethods, categories, items } };
+    const publishedMenus = await this.db.rows(
+      `SELECT name, slug FROM menus
+       WHERE user_id = (SELECT user_id FROM menus WHERE slug = ? LIMIT 1) AND is_published = 1
+       ORDER BY name, id`, [slug],
+    );
+    return { data: { ...menu, payment_methods: paymentMethods, published_menus: publishedMenus, categories, items } };
   }
 }

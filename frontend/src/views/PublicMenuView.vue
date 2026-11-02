@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Copy, MapPin, Minus, Phone, Plus, Utensils, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../services/api'
@@ -19,6 +19,7 @@ interface PublicMenu {
   currency?: string
   offers_delivery: boolean
   payment_methods: PaymentMethod[]
+  published_menus: { name: string; slug: string }[]
   categories: MenuCategory[]
   items: (MenuItem & { category_name?: string })[]
 }
@@ -38,6 +39,7 @@ const fulfillment = ref<'PICKUP' | 'DELIVERY'>('PICKUP')
 const deliveryAddress = ref('')
 const proof = ref<File | null>(null)
 const selectedPaymentMethodId = ref<number | null>(null)
+let menuRequest = 0
 const visibleItems = computed(() => menu.value?.items.filter(item => selected.value === null || menu.value?.categories.find(category => category.id === selected.value)?.name === item.category_name) ?? [])
 const cartItems = computed(() => menu.value?.items.filter(item => (cart.value[item.id] ?? 0) > 0) ?? [])
 const cartCount = computed(() => Object.values(cart.value).reduce((sum, quantity) => sum + quantity, 0))
@@ -78,13 +80,35 @@ async function submitOrder() {
   finally { sending.value = false }
 }
 
-onMounted(async () => {
+function changeMenu(event: Event) {
+  const slug = (event.target as HTMLSelectElement).value
+  if (slug && slug !== menu.value?.slug) void router.push(`/m/${encodeURIComponent(slug)}`)
+}
+
+async function loadMenu(slug: string) {
+  const request = ++menuRequest
+  loading.value = true
+  error.value = ''
+  menu.value = null
+  selected.value = null
+  cart.value = {}
+  checkoutOpen.value = false
+  proof.value = null
+  selectedPaymentMethodId.value = null
+  orderError.value = ''
   try {
-    menu.value = await api<PublicMenu>(`/public/menus/${encodeURIComponent(String(route.params.slug))}`)
-    selectedPaymentMethodId.value = menu.value.payment_methods[0]?.id ?? null
-  } catch (cause) { error.value = (cause as Error).message }
-  finally { loading.value = false }
-})
+    const loadedMenu = await api<PublicMenu>(`/public/menus/${encodeURIComponent(slug)}`)
+    if (request !== menuRequest) return
+    menu.value = loadedMenu
+    selectedPaymentMethodId.value = loadedMenu.payment_methods[0]?.id ?? null
+  } catch (cause) {
+    if (request === menuRequest) error.value = (cause as Error).message
+  } finally {
+    if (request === menuRequest) loading.value = false
+  }
+}
+
+watch(() => String(route.params.slug ?? ''), slug => { void loadMenu(slug) }, { immediate: true })
 </script>
 <template>
   <main v-if="loading" class="public-loading">A preparar a mesa…</main>
@@ -93,7 +117,7 @@ onMounted(async () => {
   </main>
   <main v-else class="public-menu-page">
     <header class="public-cover" :style="menu.cover_url ? { backgroundImage: `linear-gradient(0deg, rgba(13,33,22,.78), rgba(13,33,22,.08)), url('${menu.cover_url}')` } : undefined">
-      <div class="public-topline"><a href="#menu-list" class="public-brand"><Utensils :size="17" /> {{ menu.company_name }}</a><span class="open-badge"><i></i> Cardápio digital</span></div>
+      <div class="public-topline"><a href="#menu-list" class="public-brand"><Utensils :size="17" /> {{ menu.company_name }}</a><div class="public-menu-actions"><select v-if="menu.published_menus.length > 1" class="public-menu-switch" aria-label="Escolher menu do restaurante" :value="menu.slug" :disabled="sending" @change="changeMenu"><option v-for="publishedMenu in menu.published_menus" :key="publishedMenu.slug" :value="publishedMenu.slug">{{ publishedMenu.name }}</option></select><span class="open-badge"><i></i> Cardápio digital</span></div></div>
       <div class="public-intro">
         <img v-if="menu.logo_url" class="restaurant-logo" :src="menu.logo_url" :alt="`Logótipo ${menu.company_name}`" />
         <span v-else class="restaurant-logo logo-fallback"><Utensils :size="24" /></span>
