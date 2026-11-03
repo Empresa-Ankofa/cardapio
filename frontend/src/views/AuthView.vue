@@ -83,6 +83,7 @@ async function submit() {
           </button>
         </form>
         <div class="auth-links">
+          <br>
           <RouterLink to="/forgot-password">Esqueci-me da palavra-passe</RouterLink>
           <p class="auth-switch">Ainda não tens conta? <button type="button" @click="contactTeam">Solicitar conta</button></p>
         </div>

@@ -111,7 +111,6 @@ onMounted(load)
         <label>Nome<input v-model.trim="itemForm.name" required maxlength="160" /></label>
         <label>Preço (AOA)<input v-model="itemForm.price" type="number" min="0" step="0.01" required /></label>
         <label>Categoria<select v-model="itemForm.category_id"><option value="">Sem categoria</option><option v-for="category in categories" :key="category.id" :value="String(category.id)">{{ category.name }}</option></select></label>
-        <label>Ordem<input v-model.number="itemForm.sort_order" type="number" /></label>
         <label class="wide">Descrição<textarea v-model.trim="itemForm.description" rows="2" maxlength="1000" /></label>
         <label class="wide">Carregar fotografia<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="uploadingImage" @change="uploadItemImage" /><small>{{ itemForm.image_url ? 'Imagem atual mantida se não escolheres outra.' : 'PNG, JPEG ou WebP · até 5 MB' }}</small></label>
         <label class="check-label"><input v-model="itemForm.is_available" type="checkbox" /> Disponível para clientes</label>

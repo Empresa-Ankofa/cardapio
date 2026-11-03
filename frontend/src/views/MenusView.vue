@@ -11,6 +11,9 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { session } from '../services/session'
 import type { Menu, Subscription } from '../types'
 
+console.warn('🟠🟠🟠 MenusView.vue CARREGADO! Funções de impressão disponíveis 🟠🟠🟠');
+console.log('📌 Verificando dependências:', { toPng: typeof toPng, QRCode: typeof QRCode, feedback: typeof feedback });
+
 const route = useRoute()
 const router = useRouter()
 const confirmDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
@@ -181,21 +184,87 @@ async function togglePublish(menu: Menu) {
 }
 async function removeMenu(menu: Menu) { if (!await confirmDialog.value?.open('Eliminar este menu?', `“${menu.name}” e todos os seus produtos serão eliminados.`, 'Eliminar menu')) return; try { await send(`/menus/${menu.id}`, 'DELETE'); void feedback.success('Menu eliminado'); await load() } catch (e) { error.value = (e as Error).message } }
 async function openQr(menu: Menu) {
+  console.log('🔧 [OpenQR] Abrindo QR code para menu:', menu);
   qrMenu.value = menu
   const url = `${import.meta.env.VITE_PUBLIC_APP_URL ?? window.location.origin}/m/${menu.slug}`
-  const options = { errorCorrectionLevel: 'H' as const, margin: 3, color: { dark: '#173d2b', light: '#ffffff' } }
-  const [svg, png] = await Promise.all([
-    QRCode.toString(url, { ...options, type: 'svg', width: 720 }),
-    QRCode.toDataURL(url, { ...options, width: 1200 }),
-  ])
-  qrSvgData.value = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-  qrData.value = png
+  console.log('🌐 URL do menu:', url);
+  
+  try {
+    const options = { errorCorrectionLevel: 'H' as const, margin: 3, color: { dark: '#173d2b', light: '#ffffff' } }
+    console.log('⏳ [OpenQR] Gerando QR codes (SVG e PNG)...');
+    const [svg, png] = await Promise.all([
+      QRCode.toString(url, { ...options, type: 'svg', width: 720 }),
+      QRCode.toDataURL(url, { ...options, width: 1200 }),
+    ])
+    qrSvgData.value = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+    qrData.value = png
+    console.log('✅ [OpenQR] QR codes gerados com sucesso');
+    console.log('📊 Tamanho SVG data URL:', qrSvgData.value.length);
+    console.log('📊 Tamanho PNG data URL:', qrData.value.length);
+  } catch (error) {
+    console.error('❌ [OpenQR] ERRO ao gerar QR codes:', error);
+    error.value = (error as Error).message;
+  }
 }
 async function captureQrPreview() {
-  if (!qrPreview.value) throw new Error('A pré-visualização do cartão não está disponível.')
-  await document.fonts.ready
-  await Promise.all(Array.from(qrPreview.value.querySelectorAll('img')).map(image => image.decode().catch(() => undefined)))
-  return toPng(qrPreview.value, { pixelRatio: 2, backgroundColor: '#fffefa' })
+  const id = Math.random().toString(36).slice(2, 9);
+  console.warn(`🟠 [CaptureQR-${id}] START - Iniciando captura de pré-visualização`);
+  
+  if (!qrPreview.value) {
+    console.error(`🔴 [CaptureQR-${id}] ERRO CRÍTICO: qrPreview.value é NULL!`, { 
+      qrPreviewValue: qrPreview.value,
+      elementType: typeof qrPreview.value 
+    });
+    throw new Error('A pré-visualização do cartão não está disponível.')
+  }
+  
+  try {
+    console.log(`🟢 [CaptureQR-${id}] Elemento encontrado:`, qrPreview.value);
+    console.log(`🟢 [CaptureQR-${id}] Classe do elemento:`, qrPreview.value.className);
+    console.log(`🟢 [CaptureQR-${id}] HTML do elemento:`, qrPreview.value.innerHTML?.slice(0, 200));
+    
+    console.log(`⏳ [CaptureQR-${id}] Step 1: Aguardando document.fonts.ready...`);
+    await document.fonts.ready
+    console.log(`✅ [CaptureQR-${id}] Step 1 OK: Fonts carregadas`);
+    
+    console.log(`⏳ [CaptureQR-${id}] Step 2: Encontrando imagens...`);
+    const images = Array.from(qrPreview.value.querySelectorAll('img'));
+    console.log(`✅ [CaptureQR-${id}] Step 2 OK: ${images.length} imagens encontradas`);
+    
+    if (images.length > 0) {
+      console.log(`⏳ [CaptureQR-${id}] Step 3: Decodificando ${images.length} imagens...`);
+      for (let i = 0; i < images.length; i++) {
+        const img = images[i];
+        console.log(`  ⏳ Imagem ${i + 1}/${images.length}: ${img.src?.slice(0, 100)}`);
+        try {
+          await img.decode();
+          console.log(`  ✅ Imagem ${i + 1} OK`);
+        } catch (err) {
+          console.warn(`  ⚠️ Imagem ${i + 1} falhou (não crítico):`, (err as Error).message);
+        }
+      }
+      console.log(`✅ [CaptureQR-${id}] Step 3 OK: Imagens processadas`);
+    } else {
+      console.log(`✅ [CaptureQR-${id}] Step 3 SKIPPED: Sem imagens`);
+    }
+    
+    console.log(`⏳ [CaptureQR-${id}] Step 4: Convertendo para PNG com html-to-image...`);
+    console.log(`   Elemento dimensions: width=${qrPreview.value.offsetWidth}, height=${qrPreview.value.offsetHeight}`);
+    console.log(`   Elemento visibility: display=${window.getComputedStyle(qrPreview.value).display}, visibility=${window.getComputedStyle(qrPreview.value).visibility}`);
+    
+    const png = await toPng(qrPreview.value, { pixelRatio: 2, backgroundColor: '#fffefa' })
+    console.log(`✅ [CaptureQR-${id}] Step 4 OK: PNG gerado - ${png.length} bytes`);
+    console.log(`✅ [CaptureQR-${id}] COMPLETE - Retornando PNG`);
+    
+    return png;
+  } catch (error) {
+    console.error(`🔴 [CaptureQR-${id}] ERRO CRÍTICO:`, error);
+    console.error(`   Nome: ${(error as Error).name}`);
+    console.error(`   Mensagem: ${(error as Error).message}`);
+    console.error(`   Stack: ${(error as Error).stack}`);
+    console.table({ qrPreviewExists: !!qrPreview.value, errorType: (error as Error).constructor.name });
+    throw error;
+  }
 }
 function downloadQrCodePng() {
   const link = document.createElement('a')
@@ -227,16 +296,55 @@ function downloadQrSvg() {
 }
 async function copyUrl() { try { await navigator.clipboard.writeText(publicUrl.value); void feedback.success('Link copiado', 'Já podes partilhá-lo.'); } catch { void feedback.error('Não foi possível copiar', 'Seleciona e copia o endereço manualmente.'); } }
 async function printQr() {
+  const id = Math.random().toString(36).slice(2, 9);
+  console.warn(`🟠 [PrintQR-${id}] START ====================================`);
+  console.warn(`🟠 [PrintQR-${id}] Função printQr() foi CHAMADA`);
+  console.table({ qrMenu: !!qrMenu.value, qrPreviewElement: !!qrPreview.value });
+  
   exportingPreview.value = true
   try {
+    console.log(`🟢 [PrintQR-${id}] Estado inicial OK`);
+    console.log(`🟢 [PrintQR-${id}] Chamando captureQrPreview()...`);
+    
     qrPrintImage.value = await captureQrPreview()
+    console.log(`✅ [PrintQR-${id}] Pré-visualização capturada! Tamanho: ${qrPrintImage.value.length} bytes`);
+    
+    console.log(`⏳ [PrintQR-${id}] Aguardando nextTick()...`);
     await nextTick()
-    const clearPrintImage = () => { qrPrintImage.value = '' }
+    console.log(`✅ [PrintQR-${id}] nextTick() completado - DOM atualizado`);
+    
+    const clearPrintImage = () => { 
+      console.log(`🧹 [PrintQR-${id}] Evento afterprint disparado - limpando imagem`);
+      qrPrintImage.value = '' 
+    }
     window.addEventListener('afterprint', clearPrintImage, { once: true })
+    console.log(`✅ [PrintQR-${id}] Event listener 'afterprint' registado`);
+    
+    console.log(`🖨️ [PrintQR-${id}] CHAMANDO WINDOW.PRINT()`);
     window.print()
+    console.log(`✅ [PrintQR-${id}] window.print() foi executado!`);
+    
   } catch (error) {
+    console.error(`🔴🔴🔴 [PrintQR-${id}] ERRO CAPTURADO 🔴🔴🔴`);
+    console.error(`🔴 [PrintQR-${id}] Tipo: ${typeof error}`);
+    console.error(`🔴 [PrintQR-${id}] Constructor: ${(error as Error).constructor.name}`);
+    console.error(`🔴 [PrintQR-${id}] Message: ${(error as Error).message}`);
+    console.error(`🔴 [PrintQR-${id}] Name: ${(error as Error).name}`);
+    console.error(`🔴 [PrintQR-${id}] Stack:`, (error as Error).stack);
+    console.error(`🔴 [PrintQR-${id}] Full Error Object:`, error);
+    
+    console.table({ 
+      qrMenuExists: !!qrMenu.value, 
+      qrPreviewExists: !!qrPreview.value, 
+      exportingPreviewBefore: true,
+      errorObject: String(error)
+    });
+    
     void feedback.error('Não foi possível preparar a impressão', (error as Error).message)
-  } finally { exportingPreview.value = false }
+  } finally { 
+    exportingPreview.value = false
+    console.warn(`🟠 [PrintQR-${id}] FINALIZADO ====================================`);
+  }
 }
 onMounted(async () => {
   await load()

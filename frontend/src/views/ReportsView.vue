@@ -69,15 +69,24 @@ function dateLabel() {
 async function load() {
   loading.value = true
   error.value = ''
+  console.log('📊 [Reports] Iniciando carregamento de relatório');
+  console.log('📋 Parâmetros:', { viewMode: viewMode.value, period: period.value, selectedDate: selectedDate.value });
   try {
     if (viewMode.value === 'staff') {
       const employeeQuery = isRestaurantManagerRole(session.user?.role) && selectedEmployee.value !== 'all'
         ? `&employee_id=${encodeURIComponent(selectedEmployee.value)}` : ''
+      console.log('👥 Carregando relatório de atividade da equipa');
       activity.value = await api<StaffActivity>(`/reports/staff-activity?period=${period.value}&date=${selectedDate.value}${employeeQuery}`)
+      console.log('✅ Relatório de atividade carregado:', activity.value);
     } else {
+      console.log('💰 Carregando relatório de pedidos e vendas');
       report.value = await api<Report>(`/reports?period=${period.value}&date=${selectedDate.value}`)
+      console.log('✅ Relatório de vendas carregado:', report.value);
     }
-  } catch (cause) { error.value = (cause as Error).message }
+  } catch (cause) { 
+    console.error('❌ Erro ao carregar relatório:', cause);
+    error.value = (cause as Error).message 
+  }
   finally { loading.value = false }
 }
 function selectPeriod(value: 'day' | 'month' | 'year') { period.value = value; void load() }
@@ -87,8 +96,36 @@ async function loadStaff() {
   catch (cause) { error.value = (cause as Error).message }
 }
 function printReport() {
-  printedAt.value = new Intl.DateTimeFormat('pt-AO', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())
-  void nextTick(() => window.print())
+  console.log('🖨️ [Print] Iniciando impressão do relatório');
+  console.log('📄 Estado atual:', { 
+    viewMode: viewMode.value, 
+    hasReport: !!report.value, 
+    hasActivity: !!activity.value,
+    reportData: report.value,
+    activityData: activity.value
+  });
+  
+  if (!report.value && !activity.value) {
+    console.error('❌ [Print] ERRO: Nenhum relatório carregado!');
+    console.error('📊 report.value:', report.value);
+    console.error('👥 activity.value:', activity.value);
+    alert('Erro: Nenhum relatório disponível para imprimir. Carrega o relatório primeiro!');
+    return;
+  }
+  
+  try {
+    printedAt.value = new Intl.DateTimeFormat('pt-AO', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())
+    console.log('⏰ Hora de impressão definida:', printedAt.value);
+    console.log('🖨️ Chamando window.print()...');
+    void nextTick(() => {
+      console.log('✅ [Print] DOM atualizado, abrindo dialog de impressão');
+      window.print()
+      console.log('✅ [Print] window.print() executado com sucesso');
+    })
+  } catch (cause) {
+    console.error('❌ [Print] ERRO durante impressão:', cause);
+    alert(`Erro ao preparar impressão: ${(cause as Error).message}`);
+  }
 }
 function formatDate(value: string | null) {
   return value ? new Intl.DateTimeFormat('pt-AO', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : 'Sem atividade'

@@ -43,13 +43,14 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   async rows<T extends RowDataPacket = RowDataPacket>(sql: string, values: SqlValue[] = []): Promise<T[]> {
     try {
+      const timerId = `[DB.rows-${Date.now()}-${Math.random()}]`;
       console.log('📌 [DB.rows] Executando query:', sql);
       console.log('📊 [DB.rows] Valores:', values);
-      console.time('[DB.rows] Tempo de execução');
+      console.time(timerId);
       
       const [rows] = await this.pool.execute<RowDataPacket[]>(sql, values);
       
-      console.timeEnd('[DB.rows] Tempo de execução');
+      console.timeEnd(timerId);
       console.log('✅ [DB.rows] Sucesso! Registos retornados:', rows.length);
       
       return rows as T[];
@@ -70,13 +71,14 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   async execute(sql: string, values: SqlValue[] = []) {
     try {
+      const timerId = `[DB.execute-${Date.now()}-${Math.random()}]`;
       console.log('📌 [DB.execute] Executando:', sql);
       console.log('📊 [DB.execute] Valores:', values);
-      console.time('[DB.execute] Tempo de execução');
+      console.time(timerId);
       
       const [result] = await this.pool.execute<ResultSetHeader>(sql, values);
       
-      console.timeEnd('[DB.execute] Tempo de execução');
+      console.timeEnd(timerId);
       console.log('✅ [DB.execute] Sucesso!', { affectedRows: result.affectedRows, insertId: result.insertId });
       
       return result;
