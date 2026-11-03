@@ -41,6 +41,19 @@ jobs:
         run: |
           npm ci
           npm run build
+        continue-on-error: false
+
+      - name: Validate build artifacts
+        run: |
+          if [ ! -d "backend/dist" ]; then
+            echo "❌ ERROR: Backend build failed - dist directory not found"
+            exit 1
+          fi
+          if [ ! -d "frontend/dist" ]; then
+            echo "❌ ERROR: Frontend build failed - dist directory not found"
+            exit 1
+          fi
+          echo "✅ All build artifacts validated successfully"
 
       - name: Deploy built files to cPanel
         shell: bash

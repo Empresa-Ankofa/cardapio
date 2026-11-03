@@ -201,9 +201,9 @@ async function openQr(menu: Menu) {
     console.log('✅ [OpenQR] QR codes gerados com sucesso');
     console.log('📊 Tamanho SVG data URL:', qrSvgData.value.length);
     console.log('📊 Tamanho PNG data URL:', qrData.value.length);
-  } catch (error) {
-    console.error('❌ [OpenQR] ERRO ao gerar QR codes:', error);
-    error.value = (error as Error).message;
+  } catch (e) {
+    console.error('❌ [OpenQR] ERRO ao gerar QR codes:', e);
+    error.value = (e as Error).message;
   }
 }
 async function captureQrPreview() {
@@ -257,13 +257,13 @@ async function captureQrPreview() {
     console.log(`✅ [CaptureQR-${id}] COMPLETE - Retornando PNG`);
     
     return png;
-  } catch (error) {
-    console.error(`🔴 [CaptureQR-${id}] ERRO CRÍTICO:`, error);
-    console.error(`   Nome: ${(error as Error).name}`);
-    console.error(`   Mensagem: ${(error as Error).message}`);
-    console.error(`   Stack: ${(error as Error).stack}`);
-    console.table({ qrPreviewExists: !!qrPreview.value, errorType: (error as Error).constructor.name });
-    throw error;
+  } catch (e) {
+    console.error(`🔴 [CaptureQR-${id}] ERRO CRÍTICO:`, e);
+    console.error(`   Nome: ${(e as Error).name}`);
+    console.error(`   Mensagem: ${(e as Error).message}`);
+    console.error(`   Stack: ${(e as Error).stack}`);
+    console.table({ qrPreviewExists: !!qrPreview.value, errorType: (e as Error).constructor.name });
+    throw e;
   }
 }
 function downloadQrCodePng() {
@@ -281,8 +281,8 @@ async function downloadPreviewPng() {
     link.href = png
     link.download = `${qrMenu.value?.slug ?? 'menu'}-cartao-qr.png`
     link.click()
-  } catch (error) {
-    void feedback.error('Não foi possível descarregar', (error as Error).message)
+  } catch (e) {
+    void feedback.error('Não foi possível descarregar', (e as Error).message)
   } finally { exportingPreview.value = false }
 }
 function downloadQrSvg() {
@@ -324,23 +324,23 @@ async function printQr() {
     window.print()
     console.log(`✅ [PrintQR-${id}] window.print() foi executado!`);
     
-  } catch (error) {
+  } catch (e) {
     console.error(`🔴🔴🔴 [PrintQR-${id}] ERRO CAPTURADO 🔴🔴🔴`);
-    console.error(`🔴 [PrintQR-${id}] Tipo: ${typeof error}`);
-    console.error(`🔴 [PrintQR-${id}] Constructor: ${(error as Error).constructor.name}`);
-    console.error(`🔴 [PrintQR-${id}] Message: ${(error as Error).message}`);
-    console.error(`🔴 [PrintQR-${id}] Name: ${(error as Error).name}`);
-    console.error(`🔴 [PrintQR-${id}] Stack:`, (error as Error).stack);
-    console.error(`🔴 [PrintQR-${id}] Full Error Object:`, error);
+    console.error(`🔴 [PrintQR-${id}] Tipo: ${typeof e}`);
+    console.error(`🔴 [PrintQR-${id}] Constructor: ${(e as Error).constructor.name}`);
+    console.error(`🔴 [PrintQR-${id}] Message: ${(e as Error).message}`);
+    console.error(`🔴 [PrintQR-${id}] Name: ${(e as Error).name}`);
+    console.error(`🔴 [PrintQR-${id}] Stack:`, (e as Error).stack);
+    console.error(`🔴 [PrintQR-${id}] Full Error Object:`, e);
     
     console.table({ 
       qrMenuExists: !!qrMenu.value, 
       qrPreviewExists: !!qrPreview.value, 
       exportingPreviewBefore: true,
-      errorObject: String(error)
+      errorObject: String(e)
     });
     
-    void feedback.error('Não foi possível preparar a impressão', (error as Error).message)
+    void feedback.error('Não foi possível preparar a impressão', (e as Error).message)
   } finally { 
     exportingPreview.value = false
     console.warn(`🟠 [PrintQR-${id}] FINALIZADO ====================================`);
