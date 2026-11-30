@@ -22,22 +22,23 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            backend/package-lock.json
-            frontend/package-lock.json
-
-      - name: Test and build backend
-        working-directory: backend
-        run: |
-          npm ci
-          npm test
-          npm run build
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Build frontend
         working-directory: frontend
         env:
-          VITE_API_URL: https://api.cardapio.ankofa.com/api
           VITE_PUBLIC_APP_URL: https://cardapio.ankofa.com
+          # Configuração pública da app Web do Firebase (não é secreta).
+          VITE_FIREBASE_API_KEY: AIzaSyBVX4337RtiYKfqahlobfjJmHmM-JVssnI
+          VITE_FIREBASE_AUTH_DOMAIN: cardapio-af247.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: cardapio-af247
+          VITE_FIREBASE_APP_ID: 1:840183507596:web:980e1583548d0ac41f69a9
+          # Definir em GitHub > Settings > Secrets and variables > Actions > Variables.
+          VITE_BOOTSTRAP_ADMIN_EMAIL: ${{ vars.VITE_BOOTSTRAP_ADMIN_EMAIL }}
+          VITE_PLATFORM_WHATSAPP_NUMBER: ${{ vars.VITE_PLATFORM_WHATSAPP_NUMBER }}
+          VITE_PLATFORM_CONTACT_EMAIL: ${{ vars.VITE_PLATFORM_CONTACT_EMAIL }}
+          VITE_CLOUDINARY_CLOUD_NAME: ${{ vars.VITE_CLOUDINARY_CLOUD_NAME }}
+          VITE_CLOUDINARY_UPLOAD_PRESET: ${{ vars.VITE_CLOUDINARY_UPLOAD_PRESET }}
         run: |
           npm ci
           npm run build
@@ -45,10 +46,6 @@ jobs:
 
       - name: Validate build artifacts
         run: |
-          if [ ! -d "backend/dist" ]; then
-            echo "❌ ERROR: Backend build failed - dist directory not found"
-            exit 1
-          fi
           if [ ! -d "frontend/dist" ]; then
             echo "❌ ERROR: Frontend build failed - dist directory not found"
             exit 1
@@ -99,13 +96,8 @@ jobs:
 
           ssh_options="-p $SSH_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
           remote="$SSH_USER@$SSH_HOST"
-          backend_root=/home/ankofaco/apps/cardapio/backend-app
           frontend_root=/home/ankofaco/apps/cardapio/frontend/dist
 
-          ssh $ssh_options "$remote" "mkdir -p '$backend_root/dist' '$backend_root/uploads' '$backend_root/tmp' '$frontend_root'"
+          ssh $ssh_options "$remote" "mkdir -p '$frontend_root'"
 
-          rsync -az --delete -e "ssh $ssh_options" backend/dist/ "$remote:$backend_root/dist/"
-          rsync -az -e "ssh $ssh_options" backend/package.json backend/package-lock.json "$remote:$backend_root/"
           rsync -az --delete -e "ssh $ssh_options" frontend/dist/ "$remote:$frontend_root/"
-
-          ssh $ssh_options "$remote" ". /home/ankofaco/nodevenv/apps/cardapio/backend-app/20/bin/activate && cd '$backend_root' && npm ci --omit=dev && touch tmp/restart.txt"

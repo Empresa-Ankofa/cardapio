@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowUpRight, Copy, Download, Edit3, ExternalLink, Plus, Printer, QrCode, Trash2, Utensils, X } from '@lucide/vue'
 import QRCode from 'qrcode'
-import { toPng } from 'html-to-image'
 import { api, ApiFailure, send, uploadFile } from '../services/api'
 import { feedback } from '../services/feedback'
 import { withMediaLoading, type UploadProgress } from '../services/media-loading'
@@ -12,7 +11,7 @@ import { session } from '../services/session'
 import type { Menu, Subscription } from '../types'
 
 console.warn('🟠🟠🟠 MenusView.vue CARREGADO! Funções de impressão disponíveis 🟠🟠🟠');
-console.log('📌 Verificando dependências:', { toPng: typeof toPng, QRCode: typeof QRCode, feedback: typeof feedback });
+console.log('📌 Verificando dependências:', { QRCode: typeof QRCode, feedback: typeof feedback });
 
 const route = useRoute()
 const router = useRouter()
@@ -26,8 +25,6 @@ const showForm = ref(false)
 const editingId = ref<number | null>(null)
 const qrMenu = ref<Menu | null>(null)
 const qrPreview = ref<HTMLElement | null>(null)
-const qrPrintImage = ref('')
-const exportingPreview = ref(false)
 const qrData = ref('')
 const qrSvgData = ref('')
 const publishingMenuId = ref<number | null>(null)
@@ -206,84 +203,11 @@ async function openQr(menu: Menu) {
     error.value = (e as Error).message;
   }
 }
-async function captureQrPreview() {
-  const id = Math.random().toString(36).slice(2, 9);
-  console.warn(`🟠 [CaptureQR-${id}] START - Iniciando captura de pré-visualização`);
-  
-  if (!qrPreview.value) {
-    console.error(`🔴 [CaptureQR-${id}] ERRO CRÍTICO: qrPreview.value é NULL!`, { 
-      qrPreviewValue: qrPreview.value,
-      elementType: typeof qrPreview.value 
-    });
-    throw new Error('A pré-visualização do cartão não está disponível.')
-  }
-  
-  try {
-    console.log(`🟢 [CaptureQR-${id}] Elemento encontrado:`, qrPreview.value);
-    console.log(`🟢 [CaptureQR-${id}] Classe do elemento:`, qrPreview.value.className);
-    console.log(`🟢 [CaptureQR-${id}] HTML do elemento:`, qrPreview.value.innerHTML?.slice(0, 200));
-    
-    console.log(`⏳ [CaptureQR-${id}] Step 1: Aguardando document.fonts.ready...`);
-    await document.fonts.ready
-    console.log(`✅ [CaptureQR-${id}] Step 1 OK: Fonts carregadas`);
-    
-    console.log(`⏳ [CaptureQR-${id}] Step 2: Encontrando imagens...`);
-    const images = Array.from(qrPreview.value.querySelectorAll('img'));
-    console.log(`✅ [CaptureQR-${id}] Step 2 OK: ${images.length} imagens encontradas`);
-    
-    if (images.length > 0) {
-      console.log(`⏳ [CaptureQR-${id}] Step 3: Decodificando ${images.length} imagens...`);
-      for (let i = 0; i < images.length; i++) {
-        const img = images[i];
-        console.log(`  ⏳ Imagem ${i + 1}/${images.length}: ${img.src?.slice(0, 100)}`);
-        try {
-          await img.decode();
-          console.log(`  ✅ Imagem ${i + 1} OK`);
-        } catch (err) {
-          console.warn(`  ⚠️ Imagem ${i + 1} falhou (não crítico):`, (err as Error).message);
-        }
-      }
-      console.log(`✅ [CaptureQR-${id}] Step 3 OK: Imagens processadas`);
-    } else {
-      console.log(`✅ [CaptureQR-${id}] Step 3 SKIPPED: Sem imagens`);
-    }
-    
-    console.log(`⏳ [CaptureQR-${id}] Step 4: Convertendo para PNG com html-to-image...`);
-    console.log(`   Elemento dimensions: width=${qrPreview.value.offsetWidth}, height=${qrPreview.value.offsetHeight}`);
-    console.log(`   Elemento visibility: display=${window.getComputedStyle(qrPreview.value).display}, visibility=${window.getComputedStyle(qrPreview.value).visibility}`);
-    
-    const png = await toPng(qrPreview.value, { pixelRatio: 2, backgroundColor: '#fffefa' })
-    console.log(`✅ [CaptureQR-${id}] Step 4 OK: PNG gerado - ${png.length} bytes`);
-    console.log(`✅ [CaptureQR-${id}] COMPLETE - Retornando PNG`);
-    
-    return png;
-  } catch (e) {
-    console.error(`🔴 [CaptureQR-${id}] ERRO CRÍTICO:`, e);
-    console.error(`   Nome: ${(e as Error).name}`);
-    console.error(`   Mensagem: ${(e as Error).message}`);
-    console.error(`   Stack: ${(e as Error).stack}`);
-    console.table({ qrPreviewExists: !!qrPreview.value, errorType: (e as Error).constructor.name });
-    throw e;
-  }
-}
 function downloadQrCodePng() {
   const link = document.createElement('a')
   link.href = qrData.value
   link.download = `${qrMenu.value?.slug ?? 'menu'}-qrcode.png`
   link.click()
-}
-async function downloadPreviewPng() {
-  if (!qrPreview.value) return
-  exportingPreview.value = true
-  try {
-    const png = await captureQrPreview()
-    const link = document.createElement('a')
-    link.href = png
-    link.download = `${qrMenu.value?.slug ?? 'menu'}-cartao-qr.png`
-    link.click()
-  } catch (e) {
-    void feedback.error('Não foi possível descarregar', (e as Error).message)
-  } finally { exportingPreview.value = false }
 }
 function downloadQrSvg() {
   const svg = decodeURIComponent(qrSvgData.value.split(',')[1] ?? '')
@@ -296,54 +220,22 @@ function downloadQrSvg() {
 }
 async function copyUrl() { try { await navigator.clipboard.writeText(publicUrl.value); void feedback.success('Link copiado', 'Já podes partilhá-lo.'); } catch { void feedback.error('Não foi possível copiar', 'Seleciona e copia o endereço manualmente.'); } }
 async function printQr() {
-  const id = Math.random().toString(36).slice(2, 9);
-  console.warn(`🟠 [PrintQR-${id}] START ====================================`);
-  console.warn(`🟠 [PrintQR-${id}] Função printQr() foi CHAMADA`);
-  console.table({ qrMenu: !!qrMenu.value, qrPreviewElement: !!qrPreview.value });
+  console.log('✅ [Print] Iniciando impressão com CSS Print Media');
   
-  exportingPreview.value = true
+  if (!qrPreview.value) {
+    console.error('❌ [Print] Elemento qrPreview não encontrado');
+    void feedback.error('Erro na impressão', 'Elemento não encontrado')
+    return
+  }
+  
   try {
-    console.log(`🟢 [PrintQR-${id}] Estado inicial OK`);
-    console.log(`🟢 [PrintQR-${id}] Chamando captureQrPreview()...`);
-    
-    qrPrintImage.value = await captureQrPreview()
-    console.log(`✅ [PrintQR-${id}] Pré-visualização capturada! Tamanho: ${qrPrintImage.value.length} bytes`);
-    
-    console.log(`⏳ [PrintQR-${id}] Aguardando nextTick()...`);
-    await nextTick()
-    console.log(`✅ [PrintQR-${id}] nextTick() completado - DOM atualizado`);
-    
-    const clearPrintImage = () => { 
-      console.log(`🧹 [PrintQR-${id}] Evento afterprint disparado - limpando imagem`);
-      qrPrintImage.value = '' 
-    }
-    window.addEventListener('afterprint', clearPrintImage, { once: true })
-    console.log(`✅ [PrintQR-${id}] Event listener 'afterprint' registado`);
-    
-    console.log(`🖨️ [PrintQR-${id}] CHAMANDO WINDOW.PRINT()`);
+    console.log('✅ [Print] Preparando para impressão...');
     window.print()
-    console.log(`✅ [PrintQR-${id}] window.print() foi executado!`);
+    console.log('✅ [Print] Dialog de impressão aberto');
     
   } catch (e) {
-    console.error(`🔴🔴🔴 [PrintQR-${id}] ERRO CAPTURADO 🔴🔴🔴`);
-    console.error(`🔴 [PrintQR-${id}] Tipo: ${typeof e}`);
-    console.error(`🔴 [PrintQR-${id}] Constructor: ${(e as Error).constructor.name}`);
-    console.error(`🔴 [PrintQR-${id}] Message: ${(e as Error).message}`);
-    console.error(`🔴 [PrintQR-${id}] Name: ${(e as Error).name}`);
-    console.error(`🔴 [PrintQR-${id}] Stack:`, (e as Error).stack);
-    console.error(`🔴 [PrintQR-${id}] Full Error Object:`, e);
-    
-    console.table({ 
-      qrMenuExists: !!qrMenu.value, 
-      qrPreviewExists: !!qrPreview.value, 
-      exportingPreviewBefore: true,
-      errorObject: String(e)
-    });
-    
-    void feedback.error('Não foi possível preparar a impressão', (e as Error).message)
-  } finally { 
-    exportingPreview.value = false
-    console.warn(`🟠 [PrintQR-${id}] FINALIZADO ====================================`);
+    console.error('❌ [Print] Erro:', (e as Error).message);
+    void feedback.error('Não foi possível abrir a impressão', (e as Error).message)
   }
 }
 onMounted(async () => {
@@ -399,7 +291,7 @@ watch(() => form.value.name, value => { form.value.slug = slugify(value) }, { fl
         <div class="print-card-footer">PREPARADO COM CUIDADO · {{ session.user?.company_name || 'CARDÁPIO' }}</div>
       </div>
       <p v-if="!qrMenu.is_published" class="form-error qr-screen-only">Publica este menu antes de partilhar o código.</p>
-      <div class="qr-actions qr-screen-only"><button class="button outline" aria-label="Copiar link" title="Copiar link" @click="copyUrl"><Copy :size="16" /><span class="qr-action-label">Copiar link</span></button><button class="button outline" aria-label="Descarregar QR Code SVG" title="Descarregar QR Code SVG" :disabled="!qrMenu.is_published || exportingPreview" @click="downloadQrSvg"><Download :size="16" /><span class="qr-action-label">QR Code SVG</span></button><button class="button outline" aria-label="Descarregar QR Code PNG" title="Descarregar QR Code PNG" :disabled="!qrMenu.is_published || exportingPreview" @click="downloadQrCodePng"><Download :size="16" /><span class="qr-action-label">QR Code PNG</span></button><button class="button primary" aria-label="Descarregar pré-visualização PNG" title="Descarregar pré-visualização PNG" :disabled="!qrMenu.is_published || exportingPreview" @click="downloadPreviewPng"><Download :size="16" /><span class="qr-action-label">{{ exportingPreview ? 'A gerar imagem…' : 'Pré-visualização PNG' }}</span></button><button class="button quiet print-button" aria-label="Imprimir pré-visualização" title="Imprimir pré-visualização" :disabled="!qrMenu.is_published || exportingPreview" @click="printQr"><Printer :size="16" /><span class="qr-action-label">{{ exportingPreview ? 'A preparar…' : 'Imprimir' }}</span></button><button type="button" class="button quiet" aria-label="Fechar" title="Fechar" @click="qrMenu = null"><X :size="16" /><span class="qr-action-label">Fechar</span></button></div>
-    </section><img v-if="qrPrintImage" class="qr-print-image" :src="qrPrintImage" :alt="`Cartão QR Code ${qrMenu.name}`" /></div></Teleport>
+      <div class="qr-actions qr-screen-only"><button class="button outline" aria-label="Copiar link" title="Copiar link" @click="copyUrl"><Copy :size="16" /><span class="qr-action-label">Copiar link</span></button><button class="button outline" aria-label="Descarregar QR Code SVG" title="Descarregar QR Code SVG" :disabled="!qrMenu.is_published" @click="downloadQrSvg"><Download :size="16" /><span class="qr-action-label">QR Code SVG</span></button><button class="button outline" aria-label="Descarregar QR Code PNG" title="Descarregar QR Code PNG" :disabled="!qrMenu.is_published" @click="downloadQrCodePng"><Download :size="16" /><span class="qr-action-label">QR Code PNG</span></button><button class="button quiet print-button" aria-label="Imprimir cartão com QR" title="Imprimir cartão com QR" :disabled="!qrMenu.is_published" @click="printQr"><Printer :size="16" /><span class="qr-action-label">Imprimir</span></button><button type="button" class="button quiet" aria-label="Fechar" title="Fechar" @click="qrMenu = null"><X :size="16" /><span class="qr-action-label">Fechar</span></button></div>
+    </section></div></Teleport>
   </section>
 </template>

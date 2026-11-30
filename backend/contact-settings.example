@@ -1,3 +1,0 @@
-# Copia estas variaveis para backend/.env e substitui pelos contactos da plataforma.
-PLATFORM_WHATSAPP_NUMBER=244900000000
-PLATFORM_CONTACT_EMAIL=planos@example.com

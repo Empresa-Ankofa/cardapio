@@ -1,2 +1,0 @@
-ALTER TABLE menus
-  ADD COLUMN video_url VARCHAR(2048) NULL AFTER cover_url;

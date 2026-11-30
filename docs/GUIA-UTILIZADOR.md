@@ -36,7 +36,7 @@ A conta fica ativa sem convite nem confirmação por email. A escolha de perfil 
 
 ### Alterar a senha temporária
 
-O novo utilizador entra com o email e a senha recebida. Depois, deve abrir **Perfil e empresa → Segurança**, preencher a senha atual e definir e confirmar uma nova senha. O sistema aceita senhas com pelo menos 4 caracteres; por segurança, use uma senha mais longa, exclusiva e difícil de adivinhar. Nunca partilhe a senha pessoal de outra pessoa.
+O novo utilizador entra com o email e a senha recebida. Depois, deve abrir **Perfil e empresa → Segurança**, preencher a senha atual e definir e confirmar uma nova senha. O sistema aceita senhas com pelo menos 6 caracteres; por segurança, use uma senha mais longa, exclusiva e difícil de adivinhar. Nunca partilhe a senha pessoal de outra pessoa.
 
 ## 3. Entrar e recuperar o acesso
 

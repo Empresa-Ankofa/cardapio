@@ -45,8 +45,7 @@ const router = createRouter({
   routes: [
     { path: '/', redirect: '/app' },
     { path: '/login', component: AuthView, meta: { guest: true } },
-    { path: '/accept-invitation', component: AcceptInvitationView },
-    { path: '/accept-admin-invitation', component: AcceptInvitationView, props: { platform: true } },
+    { path: '/accept-admin-invitation', component: AcceptInvitationView },
     { path: '/forgot-password', component: PasswordResetView, props: { mode: 'request' }, meta: { guest: true } },
     { path: '/reset-password', component: PasswordResetView, props: { mode: 'reset' }, meta: { guest: true } },
     { path: '/m/:slug', component: PublicMenuView },

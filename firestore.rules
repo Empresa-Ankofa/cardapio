@@ -1,0 +1,123 @@
+rules_version = '2';
+
+// Regras do Cardápio (fase "tudo no frontend").
+// Protegem o essencial — cada restaurante só mexe nos seus dados, só a administração mexe
+// em planos/subscrições — mas a validação fina (preços dos pedidos, limites, etc.) é feita
+// no browser. Será reforçada quando forem adicionadas Cloud Functions.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Email do administrador principal (o mesmo que VITE_BOOTSTRAP_ADMIN_EMAIL no frontend/.env).
+    function bootstrapAdminEmail() { return 'devnehruu@gmail.com'; }
+
+    function signedIn() { return request.auth != null; }
+    function myDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function me() { return get(myDoc()).data; }
+    function hasProfile() { return signedIn() && exists(myDoc()); }
+    function active() { return hasProfile() && me().status == 'ACTIVE'; }
+    function isAdmin() { return active() && me().role in ['ADMIN', 'PLATFORM_STAFF']; }
+    function isMainAdmin() { return active() && me().role == 'ADMIN'; }
+    function companyId() { return me().company_owner_id != null ? me().company_owner_id : me().id; }
+    function isTeam(ownerId) { return active() && me().role in ['OWNER', 'MANAGER', 'STAFF'] && companyId() == ownerId; }
+    function isManagerOf(ownerId) { return active() && me().role in ['OWNER', 'MANAGER'] && companyId() == ownerId; }
+    function data() { return request.resource.data; }
+
+    // ---- Utilizadores ----
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update: if
+        // 1.º arranque: o administrador principal cria o próprio perfil.
+        (uid == request.auth.uid && request.auth.token.email == bootstrapAdminEmail() && data().role == 'ADMIN')
+        // Aceitar convite: o próprio cria o perfil com o token do convite enviado para o seu email.
+        || (uid == request.auth.uid && data().role == 'PLATFORM_STAFF'
+            && get(/databases/$(database)/documents/invitations/$(data().invitation_token)).data.email == request.auth.token.email)
+        // Dono/gerente gere a equipa do seu restaurante.
+        || (isManagerOf(data().company_owner_id) && data().role in ['STAFF', 'MANAGER'] && uid != request.auth.uid)
+        // Administração da plataforma gere donos; só o admin principal gere a equipa da plataforma.
+        || (isAdmin() && !(data().role in ['ADMIN', 'PLATFORM_STAFF']))
+        || isMainAdmin();
+      allow delete: if false;
+    }
+
+    // ---- Restaurante (perfil público, usado no menu público) ----
+    match /companies/{ownerId} {
+      allow read: if true;
+      allow write: if isManagerOf(int(ownerId)) || (active() && string(me().id) == ownerId) || isAdmin();
+    }
+
+    match /subscriptions/{ownerId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /plans/{planId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /settings/{name} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---- Menus (conteúdo público) ----
+    match /menus/{menuId} {
+      allow read: if true;
+      allow create, update: if isTeam(data().user_id);
+      allow delete: if isTeam(resource.data.user_id);
+    }
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow create, update: if isTeam(data().user_id);
+      allow delete: if isTeam(resource.data.user_id);
+    }
+    match /items/{itemId} {
+      allow read: if true;
+      allow create, update: if isTeam(data().user_id);
+      allow delete: if isTeam(resource.data.user_id);
+    }
+    match /slugs/{slug} {
+      allow read: if true;
+      allow create: if isTeam(data().user_id);
+      allow delete: if isTeam(resource.data.user_id);
+    }
+
+    // ---- Pedidos ----
+    match /orders/{orderId} {
+      allow create: if data().status == 'PENDING' && data().payment_status == 'UNPAID';
+      allow read: if isTeam(resource.data.company_owner_id) || isAdmin();
+      allow update: if isTeam(resource.data.company_owner_id) && data().company_owner_id == resource.data.company_owner_id;
+    }
+    match /order_tracking/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if data().status == 'PENDING';
+      allow update: if isTeam(resource.data.company_owner_id);
+    }
+
+    // ---- Solicitações de plano ----
+    match /upgrade_requests/{requestId} {
+      allow read: if active() && (resource.data.user_id == me().id || isAdmin());
+      allow create: if active() && me().role == 'OWNER' && data().user_id == me().id && data().status == 'PENDING';
+      allow update: if isAdmin() || (active() && resource.data.user_id == me().id && data().status == 'CANCELLED');
+    }
+
+    // ---- Convites ----
+    match /invitations/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isMainAdmin();
+      allow delete: if signedIn();
+    }
+
+    // ---- Auditoria ----
+    match /audit_logs/{logId} {
+      allow create: if active() && data().actor_user_id == me().id;
+      allow read: if isAdmin() || isTeam(resource.data.actor_company_id);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -4,6 +4,7 @@ import { Eye, EyeOff, ImagePlus, Plus, Trash2, X } from '@lucide/vue'
 import { api, uploadFile } from '../services/api'
 import { feedback } from '../services/feedback'
 import { session } from '../services/session'
+import { changePassword as changePasswordInFirebase } from '../services/auth'
 import type { PaymentMethod, PaymentMethodType } from '../types'
 
 const opened = ref(false)
@@ -82,9 +83,7 @@ async function changePassword() {
   }
   busy.value = true
   try {
-    const result = await api<{ message: string }>('/auth/change-password', {
-      method: 'POST', body: JSON.stringify({ current_password: currentPassword.value, new_password: newPassword.value }),
-    })
+    const result = await changePasswordInFirebase(currentPassword.value, newPassword.value)
     currentPassword.value = ''
     newPassword.value = ''
     confirmPassword.value = ''
@@ -133,8 +132,8 @@ async function uploadImage(event: Event, kind: 'profile' | 'logo') {
       </form><form class="profile-form password-change-form" @submit.prevent="changePassword">
         <h3>Alterar palavra-passe</h3>
         <label>Palavra-passe atual<span class="password-wrap"><input v-model="currentPassword" :type="revealCurrent ? 'text' : 'password'" autocomplete="current-password" required maxlength="100" /><button type="button" class="reveal" :aria-label="revealCurrent ? 'Ocultar palavra-passe atual' : 'Mostrar palavra-passe atual'" @click="revealCurrent = !revealCurrent"><EyeOff v-if="revealCurrent" :size="17" /><Eye v-else :size="17" /></button></span></label>
-        <label>Nova palavra-passe<span class="password-wrap"><input v-model="newPassword" :type="revealNew ? 'text' : 'password'" autocomplete="new-password" required minlength="4" maxlength="100" /><button type="button" class="reveal" :aria-label="revealNew ? 'Ocultar nova palavra-passe' : 'Mostrar nova palavra-passe'" @click="revealNew = !revealNew"><EyeOff v-if="revealNew" :size="17" /><Eye v-else :size="17" /></button></span></label>
-        <label>Confirmar nova palavra-passe<span class="password-wrap"><input v-model="confirmPassword" :type="revealConfirm ? 'text' : 'password'" autocomplete="new-password" required minlength="4" maxlength="100" /><button type="button" class="reveal" :aria-label="revealConfirm ? 'Ocultar confirmação da palavra-passe' : 'Mostrar confirmação da palavra-passe'" @click="revealConfirm = !revealConfirm"><EyeOff v-if="revealConfirm" :size="17" /><Eye v-else :size="17" /></button></span></label>
+        <label>Nova palavra-passe<span class="password-wrap"><input v-model="newPassword" :type="revealNew ? 'text' : 'password'" autocomplete="new-password" required minlength="6" maxlength="100" /><button type="button" class="reveal" :aria-label="revealNew ? 'Ocultar nova palavra-passe' : 'Mostrar nova palavra-passe'" @click="revealNew = !revealNew"><EyeOff v-if="revealNew" :size="17" /><Eye v-else :size="17" /></button></span></label>
+        <label>Confirmar nova palavra-passe<span class="password-wrap"><input v-model="confirmPassword" :type="revealConfirm ? 'text' : 'password'" autocomplete="new-password" required minlength="6" maxlength="100" /><button type="button" class="reveal" :aria-label="revealConfirm ? 'Ocultar confirmação da palavra-passe' : 'Mostrar confirmação da palavra-passe'" @click="revealConfirm = !revealConfirm"><EyeOff v-if="revealConfirm" :size="17" /><Eye v-else :size="17" /></button></span></label>
         <button class="button primary full" :disabled="busy">{{ busy ? 'A alterar…' : 'Alterar palavra-passe' }}</button>
       </form>
       </div>

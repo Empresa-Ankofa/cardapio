@@ -51,8 +51,6 @@ const actionNames: Record<string, string> = {
   'POST /auth/forgot-password': 'Recuperação de palavra-passe',
   'POST /auth/reset-password': 'Palavra-passe redefinida',
   'PATCH /auth/profile': 'Perfil atualizado',
-  'POST /auth/staff/invitations': 'Convite de funcionário enviado',
-  'POST /auth/staff/accept': 'Convite de funcionário aceite',
   'DELETE /auth/staff/:id': 'Acesso de funcionário removido',
   'POST /auth/admin/staff/invitations': 'Convite administrativo enviado',
   'POST /auth/admin/staff/accept': 'Convite administrativo aceite',
