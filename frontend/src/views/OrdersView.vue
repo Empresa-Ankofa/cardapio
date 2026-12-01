@@ -54,8 +54,13 @@ async function openProof(order: Order) {
 async function changeStatus(order: Order, status: string) {
   let rejection_reason: string | undefined
   if (status === 'REJECTED') {
-    rejection_reason = window.prompt('Indica o motivo da rejeição, que será enviado ao cliente:')?.trim()
-    if (!rejection_reason) return
+    const reason = await feedback.note('Rejeitar pedido', 'Indica o motivo da rejeição, que será enviado ao cliente.', 'Ex.: produto esgotado, restaurante fechado…')
+    if (reason === null) return
+    rejection_reason = reason.trim()
+    if (!rejection_reason) {
+      void feedback.error('Motivo em falta', 'Indica o motivo da rejeição para informar o cliente.')
+      return
+    }
   }
   busyId.value = order.id
   try {

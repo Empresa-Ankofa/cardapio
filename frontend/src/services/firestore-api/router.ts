@@ -17,6 +17,7 @@ const table: [string, string, Handler][] = [
   ['POST', '/auth/logout', () => ({ message: 'Sessão terminada.' })],
   ['GET', '/auth/payment-methods', team.companyPaymentMethods],
   ['PATCH', '/auth/profile', team.updateCompanyProfile],
+  ['POST', '/auth/qr-shared', team.markQrShared],
   // Equipa do restaurante
   ['GET', '/auth/staff', team.listStaff],
   ['POST', '/auth/staff', team.createStaff],

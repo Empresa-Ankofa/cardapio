@@ -203,11 +203,18 @@ async function openQr(menu: Menu) {
     error.value = (e as Error).message;
   }
 }
+/** Marca o passo "Partilhar QR" do guia inicial como concluído (uma vez por restaurante). */
+function markQrShared() {
+  if (session.user?.qr_shared) return
+  if (session.user) session.user.qr_shared = true
+  void send('/auth/qr-shared', 'POST').catch(() => { if (session.user) session.user.qr_shared = false })
+}
 function downloadQrCodePng() {
   const link = document.createElement('a')
   link.href = qrData.value
   link.download = `${qrMenu.value?.slug ?? 'menu'}-qrcode.png`
   link.click()
+  markQrShared()
 }
 function downloadQrSvg() {
   const svg = decodeURIComponent(qrSvgData.value.split(',')[1] ?? '')
@@ -217,26 +224,22 @@ function downloadQrSvg() {
   link.download = `${qrMenu.value?.slug ?? 'menu'}-qrcode.svg`
   link.click()
   URL.revokeObjectURL(url)
+  markQrShared()
 }
-async function copyUrl() { try { await navigator.clipboard.writeText(publicUrl.value); void feedback.success('Link copiado', 'Já podes partilhá-lo.'); } catch { void feedback.error('Não foi possível copiar', 'Seleciona e copia o endereço manualmente.'); } }
-async function printQr() {
-  console.log('✅ [Print] Iniciando impressão com CSS Print Media');
-  
+async function copyUrl() {
+  try {
+    await navigator.clipboard.writeText(publicUrl.value)
+    void feedback.success('Link copiado', 'Já podes partilhá-lo.')
+    markQrShared()
+  } catch { void feedback.error('Não foi possível copiar', 'Seleciona e copia o endereço manualmente.') }
+}
+function printQr() {
   if (!qrPreview.value) {
-    console.error('❌ [Print] Elemento qrPreview não encontrado');
-    void feedback.error('Erro na impressão', 'Elemento não encontrado')
+    void feedback.error('Não foi possível imprimir', 'Abre o cartão do QR Code e tenta novamente.')
     return
   }
-  
-  try {
-    console.log('✅ [Print] Preparando para impressão...');
-    window.print()
-    console.log('✅ [Print] Dialog de impressão aberto');
-    
-  } catch (e) {
-    console.error('❌ [Print] Erro:', (e as Error).message);
-    void feedback.error('Não foi possível abrir a impressão', (e as Error).message)
-  }
+  window.print()
+  markQrShared()
 }
 onMounted(async () => {
   await load()

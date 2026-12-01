@@ -50,7 +50,7 @@ async function savePermissions(member: PlatformMember) {
   finally { savingId.value = null }
 }
 async function remove(member: PlatformMember) {
-  if (!window.confirm(`Remover o acesso administrativo de ${member.name}?`)) return
+  if (!await feedback.confirm('Remover acesso', `Remover o acesso administrativo de ${member.name}?`, 'Remover')) return
   try { await send(`/auth/admin/staff/${member.id}`, 'DELETE'); await load(); void feedback.success('Acesso removido') }
   catch (cause) { error.value = (cause as Error).message }
 }

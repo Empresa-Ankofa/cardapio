@@ -44,7 +44,7 @@ async function copyInitialPassword() {
   }
 }
 async function remove(member: Staff) {
-  if (!window.confirm(`Remover o acesso de ${member.name}?`)) return
+  if (!await feedback.confirm('Remover acesso', `Remover o acesso de ${member.name}?`, 'Remover')) return
   try { await send(`/auth/staff/${member.id}`, 'DELETE'); await load(); void feedback.success('Acesso removido') }
   catch (cause) { error.value = (cause as Error).message }
 }

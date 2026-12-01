@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { BarChart3, CalendarDays, Printer, RefreshCw, ShoppingBag, TrendingUp, Users } from '@lucide/vue'
 import { api } from '../services/api'
 import { session } from '../services/session'
+import { feedback } from '../services/feedback'
 
 interface Report {
   period: 'day' | 'month' | 'year'
@@ -96,36 +97,12 @@ async function loadStaff() {
   catch (cause) { error.value = (cause as Error).message }
 }
 function printReport() {
-  console.log('🖨️ [Print] Iniciando impressão do relatório');
-  console.log('📄 Estado atual:', { 
-    viewMode: viewMode.value, 
-    hasReport: !!report.value, 
-    hasActivity: !!activity.value,
-    reportData: report.value,
-    activityData: activity.value
-  });
-  
   if (!report.value && !activity.value) {
-    console.error('❌ [Print] ERRO: Nenhum relatório carregado!');
-    console.error('📊 report.value:', report.value);
-    console.error('👥 activity.value:', activity.value);
-    alert('Erro: Nenhum relatório disponível para imprimir. Carrega o relatório primeiro!');
-    return;
+    void feedback.error('Nada para imprimir', 'Carrega o relatório antes de imprimir.')
+    return
   }
-  
-  try {
-    printedAt.value = new Intl.DateTimeFormat('pt-AO', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())
-    console.log('⏰ Hora de impressão definida:', printedAt.value);
-    console.log('🖨️ Chamando window.print()...');
-    void nextTick(() => {
-      console.log('✅ [Print] DOM atualizado, abrindo dialog de impressão');
-      window.print()
-      console.log('✅ [Print] window.print() executado com sucesso');
-    })
-  } catch (cause) {
-    console.error('❌ [Print] ERRO durante impressão:', cause);
-    alert(`Erro ao preparar impressão: ${(cause as Error).message}`);
-  }
+  printedAt.value = new Intl.DateTimeFormat('pt-AO', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())
+  void nextTick(() => window.print())
 }
 function formatDate(value: string | null) {
   return value ? new Intl.DateTimeFormat('pt-AO', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : 'Sem atividade'

@@ -58,6 +58,14 @@ export async function companyPaymentMethods() {
   return company?.payment_methods ?? []
 }
 
+/** Guia inicial: regista que o restaurante já partilhou/descarregou/imprimiu um QR Code. */
+export async function markQrShared() {
+  const ownerId = restaurantOwnerId(currentUser())
+  const company = await getById('companies', ownerId)
+  if (!company?.qr_shared_at) await setDoc(doc(db, 'companies', String(ownerId)), { qr_shared_at: nowIso() }, { merge: true })
+  return { qr_shared: true }
+}
+
 export async function updateCompanyProfile({ body }: RequestContext) {
   const user = currentUser()
   const ownerId = restaurantOwnerId(user)

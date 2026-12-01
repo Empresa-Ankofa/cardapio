@@ -14,7 +14,10 @@ const used = computed(() => Number(plan.value?.menus_used ?? menus.value.length)
 const limitText = computed(() => plan.value?.max_menus == null ? 'Ilimitado' : `${used.value} de ${plan.value.max_menus}`)
 const publishedMenu = computed(() => menus.value.find(menu => menu.is_published))
 const guidedMenu = computed(() => publishedMenu.value ?? menus.value[0] ?? null)
-const guideStep = computed(() => !menus.value.length ? 0 : publishedMenu.value ? 3 : Number(guidedMenu.value?.product_count ?? 0) > 0 ? 2 : 1)
+// 4 = todos os passos concluídos (o QR já foi partilhado): o guia deixa de aparecer.
+const guideStep = computed(() => !menus.value.length ? 0
+  : publishedMenu.value ? (session.user?.qr_shared ? 4 : 3)
+    : Number(guidedMenu.value?.product_count ?? 0) > 0 ? 2 : 1)
 const greeting = computed(() => {
   const hour = new Date().getHours()
   return hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite'
@@ -64,7 +67,7 @@ onMounted(async () => {
       <article v-else class="metric-card"><span class="metric-icon rose"><FileText :size="19" /></span><small>EM RASCUNHO</small><strong>{{ pending ? '—' : menus.filter(menu => !menu.is_published).length }}</strong><span class="metric-foot">A preparar</span></article>
       <RouterLink v-if="session.user?.role === 'OWNER'" to="/app/plans" class="metric-card metric-card-link plan-metric"><span class="metric-icon green"><Sparkles :size="19" /></span><small>PLANO ATUAL</small><strong>{{ plan?.name ?? '—' }}</strong><span class="metric-foot">{{ plan?.price ? `${plan.price} ${plan.currency} / mês` : 'Sem custo mensal' }}</span></RouterLink>
     </div>
-    <section v-if="session.user?.role === 'OWNER' && !pending && !problem" class="onboarding-guide" :class="{ 'guide-complete': guideStep === 3 }" aria-labelledby="guide-title">
+    <section v-if="session.user?.role === 'OWNER' && !pending && !problem && guideStep < 4" class="onboarding-guide" :class="{ 'guide-complete': guideStep === 3 }" aria-labelledby="guide-title">
       <div class="guide-intro"><span class="kicker">{{ guideStep === 3 ? 'PRIMEIRO MENU PUBLICADO' : `PRIMEIROS PASSOS · ${guideStep + 1} DE 4` }}</span><h2 id="guide-title">{{ guideTitle }}</h2><p>{{ guideMessage }}</p></div>
       <ol class="guide-steps" aria-label="Progresso de configuração">
         <li v-for="(step, index) in ['Criar menu', 'Adicionar produtos', 'Publicar', 'Partilhar QR']" :key="step" :class="{ complete: index < guideStep, current: index === guideStep }"><span class="guide-step-mark"><Check v-if="index < guideStep" :size="13" />{{ index >= guideStep ? index + 1 : '' }}</span><span>{{ step }}</span></li>

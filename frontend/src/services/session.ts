@@ -58,6 +58,7 @@ export async function loadProfile(uid: string): Promise<User> {
 		accepts_cash: Boolean(company.accepts_cash),
 		accepts_postpaid: Boolean(company.accepts_postpaid),
 		payment_instructions: company.payment_instructions ?? null,
+		qr_shared: Boolean(company.qr_shared_at),
 	}
 }
 
