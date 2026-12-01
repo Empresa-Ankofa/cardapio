@@ -1,11 +1,11 @@
-import { collection, doc, getCountFromServer, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { collection, doc, getCountFromServer, orderBy, query, runTransaction, setDoc, updateDoc, where } from 'firebase/firestore'
 import { db } from '../firebase'
 import { fail } from './errors'
 import { downloadFile } from './cloudinary'
 import { recordAudit } from './audit'
-import { createPlatformAccount } from './team'
+import { callFunction } from './functions'
 import {
-  byNumber, findAll, findUserById, getById, isEmail, newestFirst, newId, nowIso, numericParam, periodRange, requireAdmin, text,
+  byNumber, findAll, findUserById, getById, newestFirst, newId, nowIso, numericParam, periodRange, requireAdmin, text,
   type Data, type RequestContext,
 } from './shared'
 
@@ -39,21 +39,8 @@ export async function listUsers() {
 
 export async function createOwner({ body }: RequestContext) {
   requireAdmin('users')
-  const name = text(body.name, 'O nome', 2, 120)
-  const companyName = text(body.company_name, 'O nome da empresa', 2, 160)
-  if (!isEmail(body.email)) throw fail(400, 'Indica um email válido.')
-  const email = String(body.email).toLowerCase().trim()
-  const [freePlan] = await findAll('plans', where('slug', '==', 'free'), where('is_active', '==', true))
-  if (!freePlan) throw fail(400, 'O plano Free não está configurado.')
-  const created = await createPlatformAccount(email, { name, role: 'OWNER', company_owner_id: null, can_manage_orders: false })
-  const batch = writeBatch(db)
-  batch.set(doc(db, 'subscriptions', String(created.id)), { user_id: created.id, plan_id: Number(freePlan.id), status: 'ACTIVE', started_at: nowIso(), expires_at: null })
-  batch.set(doc(db, 'companies', String(created.id)), {
-    company_name: companyName, owner_status: 'ACTIVE', logo_url: null, profile_image_url: null,
-    offers_delivery: false, accepts_cash: false, accepts_postpaid: false, payment_instructions: null, payment_methods: [],
-  }, { merge: true })
-  await batch.commit()
-  return { id: created.id, name, email, company_name: companyName, role: 'OWNER', status: 'ACTIVE', initial_password: created.initialPassword }
+  // Conta, subscrição Free e empresa são criadas pela função /api/accounts.
+  return callFunction('accounts', { action: 'create-owner', name: body.name, company_name: body.company_name, email: body.email })
 }
 
 export async function setUserStatus({ params, body }: RequestContext) {

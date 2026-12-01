@@ -1,11 +1,14 @@
 import { auth } from '../firebase'
 import { fail } from './errors'
+import { callFunction } from './functions'
 import type { UploadProgress } from '../media-loading'
 
 const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME as string | undefined
-const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET as string | undefined
 
 export type UploadKind = 'image' | 'video' | 'proof'
+/** Destino do upload: uma pasta do utilizador/restaurante, ou o comprovativo de um pedido público. */
+type UploadTarget = { folder: string } | { purpose: 'order-proof'; slug: string }
+interface UploadSignature { cloud_name: string; api_key: string; signature: string; timestamp: number; folder: string; allowed_formats: string }
 
 const rules: Record<UploadKind, { types: string[]; maxBytes: number; typeError: string; sizeError: string }> = {
   image: {
@@ -50,10 +53,10 @@ function optimizedUrl(url: string) {
 }
 
 /**
- * Upload direto do browser para o Cloudinary com um preset *unsigned*.
- * Imagens são comprimidas antes de enviar e guardadas com URL de entrega otimizada.
+ * Upload direto do browser para o Cloudinary, assinado pela função /api/upload-signature
+ * (só para pastas autorizadas). Imagens são comprimidas antes de enviar e guardadas com URL otimizada.
  */
-export async function uploadToCloudinary(file: File | undefined, folder: string, kind: UploadKind, report?: UploadProgress): Promise<string> {
+export async function uploadToCloudinary(file: File | undefined, target: UploadTarget, kind: UploadKind, report?: UploadProgress): Promise<string> {
   if (!file || !file.size) {
     throw fail(400, kind === 'video' ? 'Seleciona um vídeo para carregar.' : kind === 'proof' ? 'Anexa o comprovativo.' : 'Seleciona uma imagem para carregar.')
   }
@@ -61,18 +64,19 @@ export async function uploadToCloudinary(file: File | undefined, folder: string,
   if (!rule.types.includes(file.type)) throw fail(400, rule.typeError)
   if (kind !== 'video') file = await compressImage(file)
   if (file.size > rule.maxBytes) throw fail(400, rule.sizeError)
-  if (!cloudName || !uploadPreset) {
-    throw fail(500, 'O Cloudinary não está configurado (VITE_CLOUDINARY_CLOUD_NAME / VITE_CLOUDINARY_UPLOAD_PRESET).', 'UPLOAD_NOT_CONFIGURED')
-  }
+  const signed = await callFunction<UploadSignature>('upload-signature', { kind, ...target })
   const upload = file
   const resource = kind === 'video' ? 'video' : kind === 'image' ? 'image' : 'auto'
   const url = await new Promise<string>((resolve, reject) => {
     const body = new FormData()
     body.append('file', upload)
-    body.append('upload_preset', uploadPreset)
-    body.append('folder', `cardapio/${folder}`)
+    body.append('api_key', signed.api_key)
+    body.append('timestamp', String(signed.timestamp))
+    body.append('signature', signed.signature)
+    body.append('folder', signed.folder)
+    body.append('allowed_formats', signed.allowed_formats)
     const request = new XMLHttpRequest()
-    request.open('POST', `https://api.cloudinary.com/v1_1/${cloudName}/${resource}/upload`)
+    request.open('POST', `https://api.cloudinary.com/v1_1/${signed.cloud_name}/${resource}/upload`)
     request.timeout = 120_000
     request.upload.onprogress = event => { if (event.lengthComputable) report?.(event.loaded / event.total * 100) }
     request.onload = () => {

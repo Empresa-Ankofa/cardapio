@@ -14,7 +14,6 @@ import AdminActivityView from '../views/AdminActivityView.vue'
 import OrdersView from '../views/OrdersView.vue'
 import TeamView from '../views/TeamView.vue'
 import OrderTrackingView from '../views/OrderTrackingView.vue'
-import AcceptInvitationView from '../views/AcceptInvitationView.vue'
 import ReportsView from '../views/ReportsView.vue'
 import PlatformPaymentsView from '../views/PlatformPaymentsView.vue'
 import AdminTeamView from '../views/AdminTeamView.vue'
@@ -45,7 +44,6 @@ const router = createRouter({
   routes: [
     { path: '/', redirect: '/app' },
     { path: '/login', component: AuthView, meta: { guest: true } },
-    { path: '/accept-admin-invitation', component: AcceptInvitationView },
     { path: '/forgot-password', component: PasswordResetView, props: { mode: 'request' }, meta: { guest: true } },
     { path: '/reset-password', component: PasswordResetView, props: { mode: 'reset' }, meta: { guest: true } },
     { path: '/m/:slug', component: PublicMenuView },

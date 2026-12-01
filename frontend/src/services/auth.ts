@@ -7,7 +7,6 @@ import { FirebaseError } from 'firebase/app'
 import { auth } from './firebase'
 import { ApiFailure } from './api'
 import { AccountUnavailable, beginSession, loadProfile } from './session'
-import { bootstrapAdmin, isBootstrapAdmin } from './firestore-api/bootstrap'
 import type { User } from '../types'
 
 const messages: Record<string, string> = {
@@ -25,6 +24,8 @@ const messages: Record<string, string> = {
   'auth/invalid-action-code': 'Este link é inválido ou expirou. Pede um novo link de recuperação.',
   'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Permite pop-ups e tenta novamente.',
   'auth/requires-recent-login': 'Por segurança, termina a sessão e entra novamente antes de alterar a palavra-passe.',
+  // Registo público desligado: uma conta Google sem acesso criado pela equipa não pode entrar.
+  'auth/admin-restricted-operation': 'Esta conta não está registada na plataforma. Solicita acesso à nossa equipa.',
 }
 
 function failure(code: string, message: string, statusCode = 400) {
@@ -45,14 +46,7 @@ function translate(error: unknown): ApiFailure {
 let pendingGoogleCredential: AuthCredential | null = null
 
 async function openSession(firebaseUser: FirebaseUser): Promise<User> {
-  let user: User
-  try { user = await loadProfile(firebaseUser.uid) }
-  catch (error) {
-    // Primeiro arranque: o administrador principal ainda não tem perfil no Firestore.
-    if (!(error instanceof AccountUnavailable && error.reason === 'NOT_FOUND' && isBootstrapAdmin(firebaseUser))) throw error
-    await bootstrapAdmin(firebaseUser)
-    user = await loadProfile(firebaseUser.uid)
-  }
+  const user = await loadProfile(firebaseUser.uid)
   beginSession(user)
   return user
 }

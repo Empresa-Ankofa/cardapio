@@ -53,7 +53,6 @@ const actionNames: Record<string, string> = {
   'PATCH /auth/profile': 'Perfil atualizado',
   'DELETE /auth/staff/:id': 'Acesso de funcionário removido',
   'POST /auth/admin/staff/invitations': 'Convite administrativo enviado',
-  'POST /auth/admin/staff/accept': 'Convite administrativo aceite',
   'PATCH /auth/admin/staff/:id/permissions': 'Permissões administrativas alteradas',
   'DELETE /auth/admin/staff/:id': 'Acesso administrativo removido',
   'POST /public/menus/:slug/orders': 'Pedido criado',

@@ -26,7 +26,6 @@ const table: [string, string, Handler][] = [
   // Equipa da plataforma
   ['GET', '/auth/admin/staff', team.listPlatformStaff],
   ['POST', '/auth/admin/staff/invitations', team.invitePlatformStaff],
-  ['POST', '/auth/admin/staff/accept', team.acceptPlatformInvitation],
   ['PATCH', '/auth/admin/staff/:id/permissions', team.updatePlatformStaffPermissions],
   ['DELETE', '/auth/admin/staff/:id', team.removePlatformStaff],
   // Menus

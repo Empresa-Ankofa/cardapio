@@ -74,7 +74,7 @@ export async function createUpgradeRequest({ body, files }: RequestContext) {
   if (!plan || !plan.is_active) throw fail(400, 'O plano selecionado não está disponível.')
   const pending = await findAll('upgrade_requests', where('user_id', '==', ownerId), where('status', '==', 'PENDING'))
   if (pending.some(request => Number(request.requested_plan_id) === planId)) throw fail(409, 'Já existe uma solicitação pendente para este plano.')
-  const proofUrl = await uploadToCloudinary(files.proof, `upgrade-requests/${ownerId}`, 'proof')
+  const proofUrl = await uploadToCloudinary(files.proof, { folder: `upgrade-requests/${ownerId}` }, 'proof')
   const id = newId()
   await setDoc(doc(db, 'upgrade_requests', String(id)), {
     id, user_id: ownerId, owner_name: user.name, email: user.email,

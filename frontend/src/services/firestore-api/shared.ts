@@ -22,10 +22,6 @@ export function newId() {
   return Date.now() * 1000 + Math.floor(Math.random() * 1000)
 }
 
-export function randomHex(bytes: number) {
-  const values = crypto.getRandomValues(new Uint8Array(bytes))
-  return [...values].map(value => value.toString(16).padStart(2, '0')).join('')
-}
 
 export function numericParam(value: string | undefined, label = 'Identificador') {
   const parsed = Number(value)
@@ -49,14 +45,10 @@ export async function findAll<T = Data>(name: string, ...constraints: QueryConst
 }
 
 /** Utilizadores guardam-se em users/{uid}; as rotas usam o id numérico. */
-export async function findUserById(id: number) {
-  const snapshot = await getDocs(query(collection(db, 'users'), where('id', '==', id)))
-  const found = snapshot.docs[0]
-  return found ? { ref: found.ref, data: found.data() as Data } : null
-}
-
-export async function findUserByEmail(email: string) {
-  const snapshot = await getDocs(query(collection(db, 'users'), where('email', '==', email.toLowerCase().trim())))
+/** Procura por id numérico. Fora da administração, indica o restaurante (as regras só deixam ler a própria equipa). */
+export async function findUserById(id: number, companyId?: number) {
+  const filters = [where('id', '==', id), ...(companyId === undefined ? [] : [where('company_owner_id', '==', companyId)])]
+  const snapshot = await getDocs(query(collection(db, 'users'), ...filters))
   const found = snapshot.docs[0]
   return found ? { ref: found.ref, data: found.data() as Data } : null
 }
@@ -77,9 +69,6 @@ export function optionalText(value: unknown, max: number) {
   return String(value).trim().slice(0, max) || null
 }
 
-export function isEmail(value: unknown) {
-  return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) && value.length <= 190
-}
 
 // ---- Permissões (iguais às do antigo backend) ----
 

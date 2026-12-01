@@ -383,7 +383,7 @@ export async function deleteItem({ params }: RequestContext) {
 // ---- Menu público ----
 
 /** Snapshot do menu publicado (1 leitura). Sem snapshot (dados antigos), monta-o a partir das coleções. */
-export async function loadPublicSnapshot(slug: string): Promise<Data | null> {
+async function loadPublicSnapshot(slug: string): Promise<Data | null> {
   const snapshot = await getById('public_menus', slug)
   if (snapshot) return snapshot
   const [menu] = await findAll('menus', where('slug', '==', slug), where('is_published', '==', true))
@@ -426,7 +426,7 @@ export async function uploadMenuImage(context: RequestContext, report?: UploadPr
   const ownerId = menuOwnerId(currentUser())
   const menu = await getById('menus', menuId)
   if (!menu || Number(menu.user_id) !== ownerId) throw fail(400, 'Este menu não pertence à tua conta.')
-  return { url: await uploadToCloudinary(context.files.file, `companies/${ownerId}/menus/${menuId}`, 'image', report) }
+  return { url: await uploadToCloudinary(context.files.file, { folder: `companies/${ownerId}/menus/${menuId}` }, 'image', report) }
 }
 
 export async function uploadMenuVideo(context: RequestContext, report?: UploadProgress) {
@@ -434,14 +434,14 @@ export async function uploadMenuVideo(context: RequestContext, report?: UploadPr
   const ownerId = menuOwnerId(currentUser())
   const menu = await getById('menus', menuId)
   if (!menu || Number(menu.user_id) !== ownerId) throw fail(400, 'Este menu não pertence à tua conta.')
-  return { url: await uploadToCloudinary(context.files.file, `companies/${ownerId}/menus/${menuId}`, 'video', report) }
+  return { url: await uploadToCloudinary(context.files.file, { folder: `companies/${ownerId}/menus/${menuId}` }, 'video', report) }
 }
 
 export async function uploadCompanyLogo(context: RequestContext, report?: UploadProgress) {
   const user = currentUser()
   let ownerId: number
   try { ownerId = restaurantOwnerId(user) } catch { throw fail(403, 'Apenas o dono ou gerente pode alterar a identidade do restaurante.') }
-  const url = await uploadToCloudinary(context.files.file, `companies/${ownerId}/brand`, 'image', report)
+  const url = await uploadToCloudinary(context.files.file, { folder: `companies/${ownerId}/brand` }, 'image', report)
   const company = await getById('companies', ownerId)
   await setDoc(doc(db, 'companies', String(ownerId)), {
     company_name: company?.company_name ?? user.company_name ?? user.name, logo_url: url,
@@ -452,7 +452,7 @@ export async function uploadCompanyLogo(context: RequestContext, report?: Upload
 
 export async function uploadProfileImage(context: RequestContext, report?: UploadProgress) {
   const user = currentUser()
-  const url = await uploadToCloudinary(context.files.file, `users/${user.id}/profile`, 'image', report)
+  const url = await uploadToCloudinary(context.files.file, { folder: `users/${user.id}/profile` }, 'image', report)
   const company = await getById('companies', user.id)
   await setDoc(doc(db, 'companies', String(user.id)), {
     company_name: company?.company_name ?? user.company_name ?? user.name, profile_image_url: url,

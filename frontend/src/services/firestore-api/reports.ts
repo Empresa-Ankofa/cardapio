@@ -68,7 +68,7 @@ export async function staffActivity({ query }: RequestContext) {
   } else if (employeeInput && employeeInput !== 'all') {
     employeeId = Number(employeeInput)
     if (!Number.isSafeInteger(employeeId) || employeeId < 1) throw fail(400, 'Funcionário inválido.')
-    const member = await findUserById(employeeId)
+    const member = await findUserById(employeeId, ownerId)
     if (!member || Number(member.data.company_owner_id) !== ownerId || !['STAFF', 'MANAGER'].includes(member.data.role)) {
       throw fail(400, 'Este funcionário não pertence ao restaurante.')
     }
