@@ -61,7 +61,7 @@ Set-Location frontend
 npm run build
 ```
 
-O workflow `.github/workflows/deploy-cpanel.yml` faz o build e envia `frontend/dist` para o cPanel. Define em GitHub › Settings › Secrets and variables › Actions › **Variables**: `VITE_BOOTSTRAP_ADMIN_EMAIL`, `VITE_PLATFORM_WHATSAPP_NUMBER`, `VITE_PLATFORM_CONTACT_EMAIL`, `VITE_CLOUDINARY_CLOUD_NAME` e `VITE_CLOUDINARY_UPLOAD_PRESET`.
+O deploy é feito pela **Vercel** a cada push para `main` (Root Directory `frontend`). As variáveis `VITE_*` do `frontend/.env` e `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` são definidas em Vercel › Settings › Environment Variables.
 
 ## Uso dos planos gratuitos (Firebase Spark + Cloudinary Free)
 
