@@ -34,7 +34,10 @@ function failure(code: string, message: string, statusCode = 400) {
 function translate(error: unknown): ApiFailure {
   if (error instanceof ApiFailure) return error
   if (error instanceof AccountUnavailable) return failure(error.reason, error.reason === 'BLOCKED' ? 'Email ou senha incorretos.' : 'Esta conta não está registada na plataforma. Solicita acesso à nossa equipa.', 401)
-  if (error instanceof FirebaseError) return failure(error.code, messages[error.code] ?? 'Não foi possível concluir o pedido.')
+  if (error instanceof FirebaseError) {
+    if (!messages[error.code]) console.error('[auth]', error)
+    return failure(error.code, messages[error.code] ?? `Não foi possível concluir o pedido. (${error.code})`)
+  }
   return failure('UNKNOWN', 'Não foi possível contactar o servidor.')
 }
 

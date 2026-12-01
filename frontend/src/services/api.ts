@@ -20,7 +20,8 @@ function normalizeError(error: unknown): never {
   if (error instanceof FirebaseError) {
     if (error.code === 'permission-denied') throw fail(403, 'Não tens permissão para realizar esta operação.')
     if (error.code === 'unavailable') throw fail(503, 'Sem ligação. Verifica a internet e tenta novamente.', 'NETWORK_ERROR')
-    throw fail(500, 'Não foi possível concluir o pedido.', error.code)
+    console.error('[firebase]', error)
+    throw fail(500, `Não foi possível concluir o pedido. (${error.code})`, error.code)
   }
   throw error
 }

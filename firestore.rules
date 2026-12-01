@@ -27,7 +27,7 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create, update: if
         // 1.º arranque: o administrador principal cria o próprio perfil.
-        (uid == request.auth.uid && request.auth.token.email == bootstrapAdminEmail() && data().role == 'ADMIN')
+        (uid == request.auth.uid && request.auth.token.email == bootstrapAdminEmail() && request.auth.token.email_verified == true && data().role == 'ADMIN')
         // Aceitar convite: o próprio cria o perfil com o token do convite enviado para o seu email.
         || (uid == request.auth.uid && data().role == 'PLATFORM_STAFF'
             && get(/databases/$(database)/documents/invitations/$(data().invitation_token)).data.email == request.auth.token.email)

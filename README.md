@@ -52,7 +52,7 @@ npm run dev
 
 Abre `http://localhost:5173`.
 
-**Primeiro arranque:** entra com o email definido em `VITE_BOOTSTRAP_ADMIN_EMAIL` (com Google, ou crias primeiro o utilizador em Authentication › Users). Esse login cria o perfil ADMIN e os planos iniciais (Free, Starter, Pro). Depois, em `/admin/users`, crias os donos dos restaurantes; a senha temporária aparece no ecrã.
+**Primeiro arranque:** entra com **Google** usando o email definido em `VITE_BOOTSTRAP_ADMIN_EMAIL` (o email tem de estar verificado, por isso uma conta criada na consola com palavra-passe não serve). Esse login cria o perfil ADMIN e os planos iniciais (Free, Starter, Pro). Depois, em `/admin/users`, crias os donos dos restaurantes; a senha temporária aparece no ecrã.
 
 ## Build e deploy
 
