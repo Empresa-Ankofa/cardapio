@@ -885,12 +885,14 @@ td small { font-size: 9px; color: var(--muted); margin-top: 3px; white-space: no
   body > #app .report-printable th, body > #app .report-printable td { padding: 6px 7px !important; white-space: normal !important; }
 }
 @page { size: A6 portrait; margin: 0; }
+/* Impressão do cartão de mesa (QR): só quando o modal do QR está aberto; imprime o cartão numa folha A6. */
 @media print {
-  body > #app { display: none !important; }
-  body > .modal-backdrop { position: fixed !important; inset: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; background: #fffefa !important; }
-  body > .modal-backdrop * { visibility: hidden !important; }
-  body > .modal-backdrop .qr-dialog { display: none !important; }
-  body > .modal-backdrop .qr-print-image { display: block !important; visibility: visible !important; width: 105mm !important; height: auto !important; max-height: 148mm !important; margin: auto !important; object-fit: contain !important; }
+  body:has(> .modal-backdrop .printable-qr-card) > #app { display: none !important; }
+  body > .modal-backdrop:has(.printable-qr-card) { position: static !important; inset: auto !important; display: block !important; width: auto !important; height: auto !important; margin: 0 !important; padding: 0 !important; background: #fffefa !important; }
+  body > .modal-backdrop .qr-dialog { display: block !important; width: auto !important; max-width: none !important; max-height: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; }
+  body > .modal-backdrop .qr-screen-only { display: none !important; }
+  body > .modal-backdrop .printable-qr-card { box-sizing: border-box !important; width: 105mm !important; height: 147mm !important; min-height: 0 !important; margin: 0 auto !important; padding: 9mm 8mm 6mm !important; border: 0 !important; border-radius: 0 !important; page-break-inside: avoid; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body > .modal-backdrop .print-qr-code { width: 55mm !important; height: 55mm !important; }
 }
 .platform-report-printable { page: platformReport; }
 .platform-report-print-header { display: none; }
