@@ -779,16 +779,6 @@ td small { font-size: 9px; color: var(--muted); margin-top: 3px; white-space: no
   .payment-method-row label { grid-column: 1; }
   .payment-method-row .payment-method-remove { grid-column: 2; grid-row: 1; }
 }
-@page { size: A5 portrait; margin: 12mm; }
-@media print {
-  body > #app { display: block !important; width: auto !important; height: auto !important; min-height: 0 !important; }
-  body > #app, body > #app * { visibility: visible !important; }
-  body > #app .tracking-page { min-height: 0 !important; padding: 0 !important; background: white !important; }
-  body > #app .tracking-brand { height: auto !important; }
-  body > #app .tracking-panel { width: 100% !important; margin: 12mm auto !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
-  body > #app .print-order, body > #app .print-screen { display: none !important; }
-  body > #app .sidebar, body > #app .topbar { display: none !important; }
-}
 @media (max-width: 680px) {
   .mobile-profile-settings { display: inline-flex; margin-left: 4px; }
   .mobile-logout { display: inline-grid !important; }
@@ -867,34 +857,6 @@ td small { font-size: 9px; color: var(--muted); margin-top: 3px; white-space: no
   .report-employee-select { width: 100%; }
   .report-employee-select select { width: 100%; }
 }
-@page { size: A4 portrait; margin: 12mm; }
-@media print {
-  html, body, #app { width: auto !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
-  body > #app { display: block !important; }
-  body > #app .workspace-shell { display: block !important; width: auto !important; min-height: 0 !important; padding: 0 !important; }
-  body > #app .main-area { width: auto !important; margin: 0 !important; }
-  body > #app * { visibility: hidden !important; }
-  body > #app .report-printable, body > #app .report-printable * { visibility: visible !important; }
-  body > #app .sidebar, body > #app .topbar, body > #app .report-screen-only { display: none !important; }
-  body > #app .report-printable { position: absolute !important; inset: 0 auto auto 0 !important; width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; background: white !important; }
-  body > #app .report-print-header { display: flex !important; align-items: center !important; gap: 14px !important; margin: 0 0 22px !important; padding: 0 0 14px !important; border-bottom: 2px solid #23734b !important; }
-  body > #app .report-print-header img, body > #app .report-print-mark { width: 52px !important; height: 52px !important; }
-  body > #app .report-printable .report-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-  body > #app .report-printable .table-wrap { overflow: visible !important; border: 0 !important; }
-  body > #app .report-printable table { font-size: 8pt !important; }
-  body > #app .report-printable th, body > #app .report-printable td { padding: 6px 7px !important; white-space: normal !important; }
-}
-@page { size: A6 portrait; margin: 0; }
-/* Impressão do cartão de mesa (QR): só quando o modal do QR está aberto; imprime o cartão numa folha A6. */
-@media print {
-  body:has(> .modal-backdrop .printable-qr-card) > #app { display: none !important; }
-  body > .modal-backdrop:has(.printable-qr-card) { position: static !important; inset: auto !important; display: block !important; width: auto !important; height: auto !important; margin: 0 !important; padding: 0 !important; background: #fffefa !important; }
-  body > .modal-backdrop .qr-dialog { display: block !important; width: auto !important; max-width: none !important; max-height: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; }
-  body > .modal-backdrop .qr-screen-only { display: none !important; }
-  body > .modal-backdrop .printable-qr-card { box-sizing: border-box !important; width: 105mm !important; height: 147mm !important; min-height: 0 !important; margin: 0 auto !important; padding: 9mm 8mm 6mm !important; border: 0 !important; border-radius: 0 !important; page-break-inside: avoid; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  body > .modal-backdrop .print-qr-code { width: 55mm !important; height: 55mm !important; }
-}
-.platform-report-printable { page: platformReport; }
 .platform-report-print-header { display: none; }
 .platform-report-mark { display: grid; place-items: center; width: 50px; height: 50px; flex: none; border-radius: 8px; background: #f4e9e1; color: #8b4c31; }
 .platform-report-print-header div { display: grid; gap: 4px; }
@@ -903,17 +865,69 @@ td small { font-size: 9px; color: var(--muted); margin-top: 3px; white-space: no
 .platform-revenue-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 24px; }
 .platform-revenue-grid .report-section { min-width: 0; }
 .platform-report-metrics { margin-bottom: 12px; }
-@page platformReport { size: A4 portrait; margin: 12mm; }
+
+/* =====================================================================
+   IMPRESSÃO
+   Cada tipo de impressão é isolado pelo conteúdo presente na página (:has),
+   para que as regras de um não afetem os outros. Sem position:absolute,
+   para o conteúdo continuar nas páginas seguintes em vez de ser cortado.
+   ===================================================================== */
+@page { size: A4 portrait; margin: 12mm; }
+@page orderReceipt { size: A5 portrait; margin: 10mm; }
+@page qrCard { size: A6 portrait; margin: 0; }
+
 @media print {
-  body > #app { display: block !important; width: auto !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
+  html, body { background: #fff !important; }
+  body * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .swal2-container, .media-loading-backdrop { display: none !important; }
+
+  /* Área de trabalho: só o conteúdo, sem navegação */
   body > #app .workspace-shell { display: block !important; width: auto !important; min-height: 0 !important; padding: 0 !important; }
-  body > #app .sidebar, body > #app .topbar, body > #app .admin-report-screen-only { display: none !important; }
-  body > #app * { visibility: hidden !important; }
-  body > #app .platform-report-printable, body > #app .platform-report-printable * { visibility: visible !important; }
-  body > #app .platform-report-printable { position: absolute !important; inset: 0 auto auto 0 !important; width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; background: white !important; }
-  body > #app .platform-report-print-header { display: flex !important; align-items: center !important; gap: 13px !important; margin-bottom: 20px !important; padding-bottom: 13px !important; border-bottom: 2px solid #8b4c31 !important; }
-  body > #app .platform-report-print-header .platform-report-mark { width: 48px !important; height: 48px !important; }
-  body > #app .platform-report-printable .table-wrap { overflow: visible !important; border: 0 !important; }
-  body > #app .platform-report-printable table { font-size: 8pt !important; }
-  body > #app .platform-report-printable th, body > #app .platform-report-printable td { padding: 6px 7px !important; white-space: normal !important; }
+  body > #app .main-area { width: auto !important; margin: 0 !important; padding: 0 !important; }
+  body > #app .sidebar, body > #app .topbar { display: none !important; }
+
+  /* Tabelas: largura total, sem scroll, cabeçalho repetido em cada página */
+  body > #app .table-wrap { overflow: visible !important; border: 1px solid #dfe6dc !important; border-radius: 0 !important; }
+  body > #app table { width: 100% !important; min-width: 0 !important; border-collapse: collapse !important; font-size: 8.5pt !important; }
+  body > #app thead { display: table-header-group; }
+  body > #app tr { break-inside: avoid; page-break-inside: avoid; }
+  body > #app th, body > #app td { padding: 5px 7px !important; white-space: normal !important; overflow-wrap: anywhere; }
+  body > #app .section-heading { break-after: avoid; page-break-after: avoid; }
+  body > #app .metric-card { break-inside: avoid; page-break-inside: avoid; box-shadow: none !important; }
+
+  /* ---- Recibo do pedido (A5) ---- */
+  body > #app .tracking-page { page: orderReceipt; min-height: 0 !important; padding: 0 !important; background: #fff !important; }
+  body > #app .tracking-brand { width: 100% !important; height: auto !important; margin: 0 0 6mm !important; padding: 0 0 3mm !important; border-bottom: 2px solid #23734b !important; }
+  body > #app .tracking-panel { width: 100% !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+  body > #app .tracking-panel h1 { font-size: 20pt !important; }
+  body > #app .tracking-meta { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  body > #app .print-order, body > #app .print-screen, body > #app .tracking-title .icon-button { display: none !important; }
+
+  /* ---- Relatório do restaurante (A4) ---- */
+  body > #app .report-screen-only { display: none !important; }
+  body > #app .report-printable { width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  body > #app .report-print-header { display: flex !important; align-items: center !important; gap: 14px !important; margin: 0 0 8mm !important; padding: 0 0 4mm !important; border-bottom: 2px solid #23734b !important; }
+  body > #app .report-print-header img, body > #app .report-print-mark { width: 48px !important; height: 48px !important; }
+  body > #app .report-printable .report-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 8px !important; }
+  body > #app .report-printable .metric-card { min-height: 0 !important; padding: 10px !important; }
+  body > #app .report-printable .report-columns { grid-template-columns: minmax(0, 1fr) !important; gap: 6mm !important; margin-top: 6mm !important; }
+  body > #app .report-printable .report-section { margin-top: 6mm !important; }
+
+  /* ---- Relatório da plataforma (A4) ---- */
+  body > #app .admin-report-screen-only { display: none !important; }
+  body > #app .platform-report-printable { width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  body > #app .platform-report-print-header { display: flex !important; align-items: center !important; gap: 13px !important; margin: 0 0 8mm !important; padding: 0 0 4mm !important; border-bottom: 2px solid #8b4c31 !important; }
+  body > #app .platform-report-print-header .platform-report-mark { width: 44px !important; height: 44px !important; }
+  body > #app .platform-report-printable .admin-metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 8px !important; }
+  body > #app .platform-report-printable .metric-card { min-height: 0 !important; padding: 10px !important; }
+  body > #app .platform-revenue-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 6mm !important; margin-top: 6mm !important; }
+  body > #app .platform-report-printable .report-section { margin-top: 6mm !important; }
+
+  /* ---- Cartão de mesa com QR (A6): só quando o modal do QR está aberto ---- */
+  body:has(> .modal-backdrop .printable-qr-card) > #app { display: none !important; }
+  body > .modal-backdrop:has(.printable-qr-card) { page: qrCard; position: static !important; inset: auto !important; display: block !important; width: auto !important; height: auto !important; margin: 0 !important; padding: 0 !important; background: #fffefa !important; }
+  body > .modal-backdrop .qr-dialog { display: block !important; width: auto !important; max-width: none !important; max-height: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; }
+  body > .modal-backdrop .qr-screen-only { display: none !important; }
+  body > .modal-backdrop .printable-qr-card { box-sizing: border-box !important; width: 105mm !important; height: 147mm !important; min-height: 0 !important; margin: 0 auto !important; padding: 9mm 8mm 6mm !important; border: 0 !important; border-radius: 0 !important; break-inside: avoid; page-break-inside: avoid; }
+  body > .modal-backdrop .print-qr-code { width: 55mm !important; height: 55mm !important; }
 }
