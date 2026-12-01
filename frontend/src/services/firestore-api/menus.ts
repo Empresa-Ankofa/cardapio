@@ -1,7 +1,7 @@
-import { doc, getCountFromServer, query, collection, runTransaction, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { deleteDoc, doc, getCountFromServer, query, collection, runTransaction, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 import { db } from '../firebase'
 import { fail } from './errors'
-import { uploadToCloudinary } from './cloudinary'
+import { deleteFiles, uploadToCloudinary } from './cloudinary'
 import {
   byNumber, byText, currentUser, findAll, getById, menuOwnerId, newId, nowIso, numericParam, optionalText, restaurantOwnerId, text,
   type Data, type RequestContext,
@@ -44,11 +44,99 @@ async function assertMenuCapacity(ownerId: number) {
   if (used >= Number(limit)) throw fail(403, 'Atingiste o limite de menus do teu plano.', 'MENU_LIMIT_REACHED')
 }
 
+// ---- Ficheiros sem uso (Cloudinary) ----
+
+/** Apaga ficheiros antigos, exceto os que ainda são usados pelo restaurante (ex.: logótipo partilhado). */
+export async function deleteUnusedFiles(ownerId: number, urls: (string | null | undefined)[]) {
+  const candidates = urls.filter((url): url is string => Boolean(url))
+  if (!candidates.length) return
+  try {
+    const [menus, company] = await Promise.all([findAll('menus', where('user_id', '==', ownerId)), getById('companies', ownerId)])
+    const inUse = new Set([company?.logo_url, company?.profile_image_url, ...menus.flatMap(menu => [menu.logo_url, menu.cover_url, menu.video_url])])
+    deleteFiles(candidates.filter(url => !inUse.has(url)))
+  } catch { /* limpeza é best effort */ }
+}
+
+// ---- Menu público em snapshot ----
+// Cada menu publicado tem um documento public_menus/{slug} com tudo o que a página pública precisa.
+// Uma visita custa 2 leituras (snapshot + empresa) em vez de 10 + 1 por produto.
+
+async function buildPublicPayload(menu: Data, ownerMenus: Data[]) {
+  const ownerId = Number(menu.user_id)
+  const [subscription, categories, items] = await Promise.all([
+    getById('subscriptions', ownerId),
+    findAll('categories', where('menu_id', '==', Number(menu.id))),
+    findAll('items', where('menu_id', '==', Number(menu.id))),
+  ])
+  const plan = subscription?.status === 'ACTIVE' ? await getById('plans', subscription.plan_id) : null
+  const categoryNames = new Map(categories.map(category => [Number(category.id), category.name]))
+  return {
+    menu_id: Number(menu.id),
+    user_id: ownerId,
+    name: menu.name,
+    slug: menu.slug,
+    description: menu.description ?? null,
+    menu_logo_url: menu.logo_url ?? null,
+    cover_url: menu.cover_url ?? null,
+    video_url: menu.video_url ?? null,
+    phone: menu.phone ?? null,
+    address: menu.address ?? null,
+    currency: plan?.currency ?? null,
+    published_menus: ownerMenus.filter(item => item.is_published).map(item => ({ name: item.name, slug: item.slug })).sort(byText('name')),
+    categories: categories
+      .map(category => ({ id: category.id, name: category.name, description: category.description ?? null, sort_order: category.sort_order ?? 0 }))
+      .sort((a, b) => byNumber('sort_order')(a, b) || byText('name')(a, b)),
+    items: items
+      .map(item => ({
+        id: item.id, name: item.name, description: item.description ?? null, price: item.price, image_url: item.image_url ?? null,
+        is_available: Boolean(item.is_available), sort_order: item.sort_order ?? 0,
+        category_name: item.category_id ? categoryNames.get(Number(item.category_id)) ?? null : null,
+      }))
+      .sort((a, b) => byNumber('sort_order')(a, b) || byText('name')(a, b)),
+    updated_at: nowIso(),
+  }
+}
+
+async function writePublicMenu(menu: Data, ownerMenus: Data[]) {
+  try {
+    if (menu.is_published) await setDoc(doc(db, 'public_menus', menu.slug), await buildPublicPayload(menu, ownerMenus))
+    else await deleteDoc(doc(db, 'public_menus', menu.slug))
+  } catch { /* o snapshot é uma otimização: a página pública tem alternativa */ }
+}
+
+/** Atualiza o snapshot de um menu (após mudanças em categorias/produtos). */
+async function refreshPublicMenu(menuId: number) {
+  const menu = await getById('menus', menuId)
+  if (!menu?.is_published) return
+  await writePublicMenu(menu, await findAll('menus', where('user_id', '==', Number(menu.user_id))))
+}
+
+/** Atualiza os snapshots de todos os menus do restaurante (nomes/publicação mudam a lista "outros menus"). */
+async function refreshOwnerPublicMenus(ownerId: number) {
+  try {
+    const menus = await findAll('menus', where('user_id', '==', ownerId))
+    await Promise.all(menus.map(menu => writePublicMenu(menu, menus)))
+  } catch { /* best effort */ }
+}
+
+let snapshotsChecked = false
+/** Uma vez por sessão: cria snapshots que faltem (ex.: menus criados antes desta otimização). */
+async function ensurePublicMenus(menus: Data[]) {
+  if (snapshotsChecked) return
+  snapshotsChecked = true
+  try {
+    for (const menu of menus.filter(item => item.is_published)) {
+      if (!await getById('public_menus', menu.slug)) await writePublicMenu(menu, menus)
+    }
+  } catch { /* best effort */ }
+}
+
 // ---- Menus ----
 
 export async function listMenus() {
   const ownerId = menuOwnerId(currentUser(), true)
   const menus = await findAll('menus', where('user_id', '==', ownerId))
+  void ensurePublicMenus(menus)
   const withCounts: Data[] = await Promise.all(menus.map(async menu => ({ ...menu, product_count: await countItems(Number(menu.id)) })))
   return withCounts.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))
 }
@@ -114,6 +202,10 @@ export async function updateMenu({ params, body }: RequestContext) {
     }
     transaction.update(doc(db, 'menus', String(id)), changes)
   })
+  if (newSlug) { try { await deleteDoc(doc(db, 'public_menus', current.slug)) } catch { /* não existia */ } }
+  await refreshOwnerPublicMenus(ownerId)
+  const replaced = ['logo_url', 'cover_url', 'video_url'].filter(key => key in changes && changes[key] !== current[key]).map(key => current[key])
+  await deleteUnusedFiles(ownerId, replaced)
   return { id }
 }
 
@@ -135,14 +227,19 @@ export async function deleteMenu({ params }: RequestContext) {
     refs.slice(start, start + 450).forEach(ref => batch.delete(ref))
     await batch.commit()
   }
+  if (menu.is_published) { try { await deleteDoc(doc(db, 'public_menus', menu.slug)) } catch { /* não existia */ } }
+  await refreshOwnerPublicMenus(ownerId)
+  await deleteUnusedFiles(ownerId, [menu.logo_url, menu.cover_url, menu.video_url, ...items.map(item => item.image_url)])
   return { id }
 }
 
 export async function publishMenu({ params, body }: RequestContext) {
   if (typeof body.is_published !== 'boolean') throw fail(400, 'Indica o estado de publicação.')
   const id = numericParam(params.id)
-  await ownedMenu(id, menuOwnerId(currentUser()))
+  const ownerId = menuOwnerId(currentUser())
+  await ownedMenu(id, ownerId)
   await updateDoc(doc(db, 'menus', String(id)), { is_published: body.is_published, updated_at: nowIso() })
+  await refreshOwnerPublicMenus(ownerId)
   return { id, is_published: body.is_published }
 }
 
@@ -167,6 +264,7 @@ export async function createCategory({ params, body }: RequestContext) {
     sort_order: Number.isInteger(body.sort_order) ? body.sort_order : 0,
     created_at: nowIso(),
   })
+  await refreshPublicMenu(menuId)
   return { id }
 }
 
@@ -178,24 +276,26 @@ async function ownedCategory(id: number, ownerId: number) {
 
 export async function updateCategory({ params, body }: RequestContext) {
   const id = numericParam(params.id)
-  await ownedCategory(id, menuOwnerId(currentUser()))
+  const category = await ownedCategory(id, menuOwnerId(currentUser()))
   const changes: Data = {}
   if (body.name !== undefined) changes.name = text(body.name, 'O nome', 1, 120)
   if (body.description !== undefined) changes.description = optionalText(body.description, 500)
   if (body.sort_order !== undefined) changes.sort_order = Number(body.sort_order) || 0
   if (!Object.keys(changes).length) throw fail(400, 'Indica pelo menos um campo para atualizar.')
   await updateDoc(doc(db, 'categories', String(id)), changes)
+  await refreshPublicMenu(Number(category.menu_id))
   return { id }
 }
 
 export async function deleteCategory({ params }: RequestContext) {
   const id = numericParam(params.id)
-  await ownedCategory(id, menuOwnerId(currentUser()))
+  const category = await ownedCategory(id, menuOwnerId(currentUser()))
   const items = await findAll('items', where('category_id', '==', id))
   const batch = writeBatch(db)
   items.forEach(item => batch.update(doc(db, 'items', String(item.id)), { category_id: null }))
   batch.delete(doc(db, 'categories', String(id)))
   await batch.commit()
+  await refreshPublicMenu(Number(category.menu_id))
   return { id }
 }
 
@@ -240,6 +340,7 @@ export async function createItem({ params, body }: RequestContext) {
     sort_order: Number.isInteger(body.sort_order) ? body.sort_order : 0,
     created_at: nowIso(),
   })
+  await refreshPublicMenu(menuId)
   return { id }
 }
 
@@ -251,7 +352,8 @@ async function ownedItem(id: number, ownerId: number) {
 
 export async function updateItem({ params, body }: RequestContext) {
   const id = numericParam(params.id)
-  const item = await ownedItem(id, menuOwnerId(currentUser()))
+  const ownerId = menuOwnerId(currentUser())
+  const item = await ownedItem(id, ownerId)
   await checkCategory(Number(item.menu_id), body.category_id)
   const changes: Data = {}
   if (body.category_id !== undefined) changes.category_id = body.category_id
@@ -263,62 +365,57 @@ export async function updateItem({ params, body }: RequestContext) {
   if (body.sort_order !== undefined) changes.sort_order = Number(body.sort_order) || 0
   if (!Object.keys(changes).length) throw fail(400, 'Indica pelo menos um campo para atualizar.')
   await updateDoc(doc(db, 'items', String(id)), changes)
+  await refreshPublicMenu(Number(item.menu_id))
+  if ('image_url' in changes && changes.image_url !== item.image_url) await deleteUnusedFiles(ownerId, [item.image_url])
   return { id }
 }
 
 export async function deleteItem({ params }: RequestContext) {
   const id = numericParam(params.id)
-  await ownedItem(id, menuOwnerId(currentUser()))
-  const batch = writeBatch(db)
-  batch.delete(doc(db, 'items', String(id)))
-  await batch.commit()
+  const ownerId = menuOwnerId(currentUser())
+  const item = await ownedItem(id, ownerId)
+  await deleteDoc(doc(db, 'items', String(id)))
+  await refreshPublicMenu(Number(item.menu_id))
+  await deleteUnusedFiles(ownerId, [item.image_url])
   return { id }
 }
 
 // ---- Menu público ----
 
-export async function publicMenu({ params }: RequestContext) {
-  const slug = params.slug
+/** Snapshot do menu publicado (1 leitura). Sem snapshot (dados antigos), monta-o a partir das coleções. */
+export async function loadPublicSnapshot(slug: string): Promise<Data | null> {
+  const snapshot = await getById('public_menus', slug)
+  if (snapshot) return snapshot
   const [menu] = await findAll('menus', where('slug', '==', slug), where('is_published', '==', true))
-  if (!menu) throw fail(404, 'Menu não encontrado.')
-  const ownerId = Number(menu.user_id)
-  const [company, subscription, categories, items, ownerMenus] = await Promise.all([
-    getById('companies', ownerId),
-    getById('subscriptions', ownerId),
-    findAll('categories', where('menu_id', '==', Number(menu.id))),
-    findAll('items', where('menu_id', '==', Number(menu.id))),
-    findAll('menus', where('user_id', '==', ownerId), where('is_published', '==', true)),
-  ])
+  if (!menu) return null
+  const ownerMenus = await findAll('menus', where('user_id', '==', Number(menu.user_id)), where('is_published', '==', true))
+  return buildPublicPayload(menu, ownerMenus)
+}
+
+export async function publicMenu({ params }: RequestContext) {
+  const snapshot = await loadPublicSnapshot(params.slug)
+  if (!snapshot) throw fail(404, 'Menu não encontrado.')
+  const company = await getById('companies', snapshot.user_id)
   if (company?.owner_status && company.owner_status !== 'ACTIVE') throw fail(404, 'Menu não encontrado.')
-  const plan = subscription?.status === 'ACTIVE' ? await getById('plans', subscription.plan_id) : null
-  const categoryNames = new Map(categories.map(category => [Number(category.id), category.name]))
   return {
-    name: menu.name,
-    slug: menu.slug,
-    description: menu.description ?? null,
-    company_name: company?.company_name ?? menu.name,
-    logo_url: company?.logo_url ?? menu.logo_url ?? null,
-    cover_url: menu.cover_url ?? null,
-    video_url: menu.video_url ?? null,
-    phone: menu.phone ?? null,
-    address: menu.address ?? null,
+    name: snapshot.name,
+    slug: snapshot.slug,
+    description: snapshot.description,
+    company_name: company?.company_name ?? snapshot.name,
+    logo_url: company?.logo_url ?? snapshot.menu_logo_url ?? null,
+    cover_url: snapshot.cover_url,
+    video_url: snapshot.video_url,
+    phone: snapshot.phone,
+    address: snapshot.address,
     offers_delivery: Boolean(company?.offers_delivery),
     accepts_cash: Boolean(company?.accepts_cash),
     accepts_postpaid: Boolean(company?.accepts_postpaid),
     payment_instructions: company?.payment_instructions ?? null,
-    currency: plan?.currency ?? null,
+    currency: snapshot.currency,
     payment_methods: company?.payment_methods ?? [],
-    published_menus: ownerMenus.map(item => ({ name: item.name, slug: item.slug })).sort(byText('name')),
-    categories: categories
-      .map(category => ({ id: category.id, name: category.name, description: category.description ?? null, sort_order: category.sort_order ?? 0 }))
-      .sort((a, b) => byNumber('sort_order')(a, b) || byText('name')(a, b)),
-    items: items
-      .map(item => ({
-        id: item.id, name: item.name, description: item.description ?? null, price: item.price, image_url: item.image_url ?? null,
-        is_available: Boolean(item.is_available), sort_order: item.sort_order ?? 0,
-        category_name: item.category_id ? categoryNames.get(Number(item.category_id)) ?? null : null,
-      }))
-      .sort((a, b) => byNumber('sort_order')(a, b) || byText('name')(a, b)),
+    published_menus: snapshot.published_menus,
+    categories: snapshot.categories,
+    items: snapshot.items,
   }
 }
 
@@ -349,6 +446,7 @@ export async function uploadCompanyLogo(context: RequestContext, report?: Upload
   await setDoc(doc(db, 'companies', String(ownerId)), {
     company_name: company?.company_name ?? user.company_name ?? user.name, logo_url: url,
   }, { merge: true })
+  if (company?.logo_url !== url) await deleteUnusedFiles(ownerId, [company?.logo_url])
   return { url }
 }
 
@@ -359,5 +457,6 @@ export async function uploadProfileImage(context: RequestContext, report?: Uploa
   await setDoc(doc(db, 'companies', String(user.id)), {
     company_name: company?.company_name ?? user.company_name ?? user.name, profile_image_url: url,
   }, { merge: true })
+  if (company?.profile_image_url !== url) await deleteUnusedFiles(Number(user.id), [company?.profile_image_url])
   return { url }
 }

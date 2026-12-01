@@ -3,6 +3,7 @@ import { db } from '../firebase'
 import { fail } from './errors'
 import { downloadFile, uploadToCloudinary } from './cloudinary'
 import { recordAudit } from './audit'
+import { loadPublicSnapshot } from './menus'
 import { currentUser, findAll, getById, newId, nowIso, numericParam, orderOwnerId, randomHex, type Data, type RequestContext } from './shared'
 
 const codeAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -69,10 +70,11 @@ export async function createPublicOrder({ params, body, files }: RequestContext)
   }
   if ([...quantities.values()].some(quantity => quantity > 20)) throw fail(400, 'A quantidade máxima por produto é 20.')
 
-  const [menu] = await findAll('menus', where('slug', '==', params.slug), where('is_published', '==', true))
+  // Snapshot do menu publicado: preços e disponibilidade numa só leitura.
+  const menu = await loadPublicSnapshot(params.slug)
   if (!menu) throw fail(400, 'Este menu não está disponível para pedidos.')
   const ownerId = Number(menu.user_id)
-  const [company, subscription] = await Promise.all([getById('companies', ownerId), getById('subscriptions', ownerId)])
+  const company = await getById('companies', ownerId)
   if (company?.owner_status && company.owner_status !== 'ACTIVE') throw fail(400, 'Este menu não está disponível para pedidos.')
   if (fulfillment === 'DELIVERY' && !company?.offers_delivery) throw fail(400, 'Este restaurante não disponibiliza entrega.')
   if (fulfillment === 'DELIVERY' && !deliveryAddress) throw fail(400, 'Indica a morada para entrega.')
@@ -87,8 +89,9 @@ export async function createPublicOrder({ params, body, files }: RequestContext)
     paymentMethodLabel = isPostpaid ? 'Pós-pago no restaurante' : fulfillment === 'DELIVERY' ? 'Dinheiro na entrega' : 'Dinheiro no levantamento'
   }
 
-  const items = await Promise.all([...quantities.keys()].map(id => getById('items', id)))
-  if (items.some(item => !item || Number(item.menu_id) !== Number(menu.id) || !item.is_available)) {
+  const menuItems = new Map((menu.items as Data[]).map(item => [Number(item.id), item]))
+  const items = [...quantities.keys()].map(id => menuItems.get(id))
+  if (items.some(item => !item || !item.is_available)) {
     throw fail(400, 'Um ou mais produtos já não estão disponíveis. Atualiza o menu e tenta novamente.')
   }
   const snapshots = (items as Data[]).map(item => {
@@ -97,7 +100,6 @@ export async function createPublicOrder({ params, body, files }: RequestContext)
     return { item_name: String(item.name), unit_price: unitCents / 100, quantity, line_total: unitCents * quantity / 100 }
   })
   const total = Math.round(snapshots.reduce((sum, item) => sum + item.line_total * 100, 0)) / 100
-  const plan = subscription?.status === 'ACTIVE' ? await getById('plans', subscription.plan_id) : null
 
   const proofUrl = isTransfer ? await uploadToCloudinary(proof, `orders/${ownerId}`, 'proof') : null
   const id = newId()
@@ -105,12 +107,12 @@ export async function createPublicOrder({ params, body, files }: RequestContext)
   const code = createOrderCode()
   const now = nowIso()
   const order = {
-    id, menu_id: Number(menu.id), menu_name: menu.name, company_owner_id: ownerId, company_name: company?.company_name ?? null,
+    id, menu_id: Number(menu.menu_id), menu_name: menu.name, company_owner_id: ownerId, company_name: company?.company_name ?? null,
     order_code: code, tracking_token: trackingToken,
     customer_name: customerName, customer_phone: customerPhone, fulfillment,
     delivery_address: fulfillment === 'DELIVERY' ? deliveryAddress : null,
     table_reference: isDineIn ? tableReference.slice(0, 30) : null,
-    total, currency: plan?.currency ?? 'AOA',
+    total, currency: menu.currency ?? 'AOA',
     payment_type: paymentType, payment_method_id: paymentMethodId, payment_method_label: paymentMethodLabel,
     payment_status: 'UNPAID', paid_method: null, paid_by: null, paid_by_name: null, paid_at: null,
     proof_url: proofUrl, has_proof: Boolean(proofUrl),

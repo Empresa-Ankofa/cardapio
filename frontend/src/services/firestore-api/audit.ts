@@ -97,6 +97,8 @@ function validDate(value: string | null) {
   return value
 }
 
+let auditCache: { at: number; logs: Data[] } | null = null
+
 export async function listAuditLogs(context: RequestContext) {
   requireAdmin('activity')
   const q = context.query
@@ -109,8 +111,12 @@ export async function listAuditLogs(context: RequestContext) {
   const from = validDate(q.get('from'))
   const to = validDate(q.get('to'))
 
-  // Sem pesquisa de texto no Firestore: lê os eventos mais recentes e filtra no browser.
-  const logs = await findAll('audit_logs', orderBy('created_at', 'desc'), limit(3000))
+  // Sem pesquisa de texto no Firestore: lê os 500 eventos mais recentes e filtra no browser.
+  // A lista fica em cache 1 minuto para mudar de página/filtro sem novas leituras.
+  if (!auditCache || Date.now() - auditCache.at > 60_000) {
+    auditCache = { at: Date.now(), logs: await findAll('audit_logs', orderBy('created_at', 'desc'), limit(500)) }
+  }
+  const logs = auditCache.logs
   const actions = [...new Set(logs.map(item => String(item.action)))].sort()
   const filtered = logs.filter(item => {
     if (search) {

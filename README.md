@@ -63,6 +63,13 @@ npm run build
 
 O workflow `.github/workflows/deploy-cpanel.yml` faz o build e envia `frontend/dist` para o cPanel. Define em GitHub › Settings › Secrets and variables › Actions › **Variables**: `VITE_BOOTSTRAP_ADMIN_EMAIL`, `VITE_PLATFORM_WHATSAPP_NUMBER`, `VITE_PLATFORM_CONTACT_EMAIL`, `VITE_CLOUDINARY_CLOUD_NAME` e `VITE_CLOUDINARY_UPLOAD_PRESET`.
 
+## Uso dos planos gratuitos (Firebase Spark + Cloudinary Free)
+
+- **Imagens comprimidas no browser** antes do upload (máx. 1600 px, WebP) e servidas com `f_auto,q_auto`.
+- **Imagens substituídas ou eliminadas são apagadas** do Cloudinary pela função `frontend/api/cloudinary-delete.js` (Vercel Serverless, gratuita). Na Vercel, define as variáveis `CLOUDINARY_API_KEY` e `CLOUDINARY_API_SECRET` (sem prefixo `VITE_`, nunca vão para o browser). Sem elas, a app funciona mas não apaga ficheiros antigos.
+- **Menu público num único documento** (`public_menus/{slug}`), atualizado a cada edição: cada visita custa 2 leituras do Firestore, e o checkout usa o mesmo documento.
+- **Atividade da plataforma**: lê os 500 eventos mais recentes, com cache de 1 minuto.
+
 ## Limitações desta fase (sem backend)
 
 - A validação de negócio (preço dos pedidos, limites de planos, transições de estado) corre no browser; as regras do Firestore protegem o acesso por restaurante e por papel, mas não recalculam preços.

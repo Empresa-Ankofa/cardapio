@@ -1,3 +1,4 @@
+import { auth } from '../firebase'
 import { fail } from './errors'
 import type { UploadProgress } from '../media-loading'
 
@@ -22,23 +23,52 @@ const rules: Record<UploadKind, { types: string[]; maxBytes: number; typeError: 
 }
 
 /**
- * Upload direto do browser para o Cloudinary com um preset *unsigned*.
- * (Fase atual: sem backend. Mais tarde passa a upload assinado por uma Cloud Function.)
+ * Reduz fotos antes do upload (máx. 1600 px, WebP): poupa armazenamento e tráfego no plano gratuito.
+ * Se a versão comprimida não for mais pequena, ou o browser não suportar, envia o original.
  */
-export function uploadToCloudinary(file: File | undefined, folder: string, kind: UploadKind, report?: UploadProgress): Promise<string> {
+async function compressImage(file: File, maxSide = 1600, quality = 0.82): Promise<File> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return file
+  try {
+    const bitmap = await createImageBitmap(file)
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
+    const width = Math.max(1, Math.round(bitmap.width * scale))
+    const height = Math.max(1, Math.round(bitmap.height * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close()
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality))
+    if (!blob || blob.type !== 'image/webp' || blob.size >= file.size) return file
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'imagem'}.webp`, { type: 'image/webp' })
+  } catch { return file }
+}
+
+/** Entrega otimizada: o Cloudinary escolhe o melhor formato e qualidade para cada aparelho. */
+function optimizedUrl(url: string) {
+  return url.replace('/image/upload/', '/image/upload/f_auto,q_auto/')
+}
+
+/**
+ * Upload direto do browser para o Cloudinary com um preset *unsigned*.
+ * Imagens são comprimidas antes de enviar e guardadas com URL de entrega otimizada.
+ */
+export async function uploadToCloudinary(file: File | undefined, folder: string, kind: UploadKind, report?: UploadProgress): Promise<string> {
   if (!file || !file.size) {
-    return Promise.reject(fail(400, kind === 'video' ? 'Seleciona um vídeo para carregar.' : kind === 'proof' ? 'Anexa o comprovativo.' : 'Seleciona uma imagem para carregar.'))
+    throw fail(400, kind === 'video' ? 'Seleciona um vídeo para carregar.' : kind === 'proof' ? 'Anexa o comprovativo.' : 'Seleciona uma imagem para carregar.')
   }
   const rule = rules[kind]
-  if (!rule.types.includes(file.type)) return Promise.reject(fail(400, rule.typeError))
-  if (file.size > rule.maxBytes) return Promise.reject(fail(400, rule.sizeError))
+  if (!rule.types.includes(file.type)) throw fail(400, rule.typeError)
+  if (kind !== 'video') file = await compressImage(file)
+  if (file.size > rule.maxBytes) throw fail(400, rule.sizeError)
   if (!cloudName || !uploadPreset) {
-    return Promise.reject(fail(500, 'O Cloudinary não está configurado (VITE_CLOUDINARY_CLOUD_NAME / VITE_CLOUDINARY_UPLOAD_PRESET).', 'UPLOAD_NOT_CONFIGURED'))
+    throw fail(500, 'O Cloudinary não está configurado (VITE_CLOUDINARY_CLOUD_NAME / VITE_CLOUDINARY_UPLOAD_PRESET).', 'UPLOAD_NOT_CONFIGURED')
   }
+  const upload = file
   const resource = kind === 'video' ? 'video' : kind === 'image' ? 'image' : 'auto'
-  return new Promise((resolve, reject) => {
+  const url = await new Promise<string>((resolve, reject) => {
     const body = new FormData()
-    body.append('file', file)
+    body.append('file', upload)
     body.append('upload_preset', uploadPreset)
     body.append('folder', `cardapio/${folder}`)
     const request = new XMLHttpRequest()
@@ -61,6 +91,25 @@ export function uploadToCloudinary(file: File | undefined, folder: string, kind:
     report?.(0)
     request.send(body)
   })
+  return kind === 'image' ? optimizedUrl(url) : url
+}
+
+/**
+ * Apaga do Cloudinary ficheiros que deixaram de ser usados (substituídos ou eliminados).
+ * Passa pela função /api/cloudinary-delete da Vercel, que guarda o API secret.
+ * Best effort: nunca bloqueia nem falha a operação principal.
+ */
+export function deleteFiles(urls: (string | null | undefined)[]) {
+  const list = [...new Set(urls.filter((url): url is string => typeof url === 'string' && url.includes(`res.cloudinary.com/${cloudName}/`)))]
+  const user = auth.currentUser
+  if (!list.length || !user) return
+  void user.getIdToken()
+    .then(token => fetch('/api/cloudinary-delete', {
+      method: 'POST', keepalive: true,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ urls: list }),
+    }))
+    .catch(() => { /* fica para uma limpeza futura */ })
 }
 
 /** Lê um ficheiro (ex.: comprovativo) já carregado. */
